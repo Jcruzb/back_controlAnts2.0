@@ -11,7 +11,8 @@ from django.http import Http404
 from django.utils import timezone
 from rest_framework.exceptions import APIException
 
-from .commands import HELP, interpret
+from .commands import HELP
+from .telegram_menu import HOME, menu_reply
 from .models import BotCursor, PreviousTelegramLink, ReminderDelivery, Task, TelegramAccount
 from .telegram_transport import TelegramHTTPSHandler
 
@@ -89,12 +90,14 @@ def handle_update(update):
     chat_id = chat["id"]
     text = message.get("text", "").strip()
     if text.startswith("/start "):
-        return chat_id, link(chat_id, text[7:].strip())
+        reply = link(chat_id, text[7:].strip())
+        return chat_id, reply, HOME if active_accounts().filter(chat_id=chat_id).exists() else None
     account = active_accounts().filter(chat_id=chat_id).select_related("user", "family").first()
     if not account:
-        return chat_id, "Vincula tu cuenta desde Hogar en ControlAnts."
+        return chat_id, "Vincula tu cuenta desde Hogar en ControlAnts.", None
+    markup = HOME
     try:
-        reply = interpret(account.user, account.family, text[:250])
+        reply, markup = menu_reply(account, message)
     except Http404:
         reply = "Ese elemento no está disponible en tu hogar."
     except APIException as exc:
@@ -102,7 +105,7 @@ def handle_update(update):
         if isinstance(detail, list):
             detail = detail[0]
         reply = str(detail) if isinstance(detail, str) else "Revisa los datos de la orden en Hogar."
-    return chat_id, reply
+    return chat_id, reply, markup
 
 
 def deliver_reminders(bot):
