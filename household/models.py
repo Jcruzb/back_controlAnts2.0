@@ -77,6 +77,12 @@ class TelegramAccount(FamilyRecord):
     expires = models.DateTimeField(null=True)
 
 
+class PreviousTelegramLink(models.Model):
+    account = models.ForeignKey(TelegramAccount, on_delete=models.CASCADE)
+    code_hash = models.CharField(max_length=64, unique=True)
+    expires = models.DateTimeField(db_index=True)
+
+
 class ReminderDelivery(models.Model):
     task = models.ForeignKey(Task, on_delete=models.CASCADE)
     account = models.ForeignKey(TelegramAccount, on_delete=models.CASCADE)

@@ -12,7 +12,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from .commands import HELP, interpret
-from .models import BotCursor, ReminderDelivery, Task, TelegramAccount
+from .models import BotCursor, PreviousTelegramLink, ReminderDelivery, Task, TelegramAccount
 
 
 class TelegramUnavailable(Exception):
@@ -39,10 +39,21 @@ class Bot:
 
 def link(chat, code):
     digest = hashlib.sha256(code.encode()).hexdigest()
-    account = active_accounts().select_for_update(of=("self",)).filter(
-        code_hash=digest, expires__gt=timezone.now()).first()
-    if not account or TelegramAccount.objects.filter(chat_id=chat).exclude(pk=account.pk).exists():
-        return "Enlace caducado o chat ya vinculado. Revisa Hogar en ControlAnts."
+    now = timezone.now()
+    previous = PreviousTelegramLink.objects.filter(code_hash=digest, expires__gt=now)
+    candidates = active_accounts().filter(Q(code_hash=digest, expires__gt=now) |
+                                          Q(pk__in=previous.values("account_id")))
+    account_id = candidates.values_list("pk", flat=True).first()
+    account = active_accounts().select_for_update(of=("self",)).filter(pk=account_id).first()
+    if active_accounts().filter(chat_id=chat).exists():
+        return "Este chat ya está vinculado.\n" + HELP
+    if not account or account.chat_id is not None:
+        return "Enlace caducado o utilizado. Abre un enlace personal desde Hogar en ControlAnts."
+    now = timezone.now()
+    if not ((account.code_hash == digest and account.expires and account.expires > now)
+            or previous.filter(account=account, expires__gt=now).exists()):
+        return "Enlace caducado o utilizado. Abre un enlace personal desde Hogar en ControlAnts."
+    PreviousTelegramLink.objects.filter(account=account).delete()
     account.chat_id = chat
     account.code_hash = ""
     account.expires = None

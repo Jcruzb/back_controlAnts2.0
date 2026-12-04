@@ -12,7 +12,7 @@ from rest_framework.response import Response
 
 from core.models import Profile
 from .commands import interpret
-from .models import Product, Task, TelegramAccount, WatchItem
+from .models import PreviousTelegramLink, Product, Task, TelegramAccount, WatchItem
 from .serializers import CheckoutSerializer, ProductSerializer, TaskSerializer, WatchSerializer
 from .tasks import transfer_if_completed
 from .shopping import Conflict, checkout, lock_family
@@ -114,10 +114,17 @@ def telegram_account(request):
         return Response({"detail": "Telegram está pendiente de configurar."}, status=503)
     code = secrets.token_urlsafe(24)
     account, _ = TelegramAccount.objects.select_for_update().get_or_create(user=request.user, defaults={"family": family})
+    now = timezone.now()
+    PreviousTelegramLink.objects.filter(expires__lte=now).delete()
     if account.family_id != family.pk:
+        PreviousTelegramLink.objects.filter(account=account).delete()
         account.family = family
         account.chat_id = None
+    elif account.chat_id is not None:
+        return Response({"detail": "Tu cuenta ya está vinculada."}, status=409)
+    elif account.code_hash and account.expires and account.expires > now:
+        PreviousTelegramLink.objects.create(account=account, code_hash=account.code_hash, expires=account.expires)
     account.code_hash = hashlib.sha256(code.encode()).hexdigest()
-    account.expires = timezone.now() + timedelta(minutes=10)
+    account.expires = now + timedelta(minutes=10)
     account.save()
     return Response({"url": f"https://t.me/{username}?start={code}"})

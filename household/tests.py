@@ -139,6 +139,26 @@ class HouseholdFlowTests(APITestCase):
         self.client.delete("/api/household/telegram/")
         self.assertIn("Vincula", self.update(5, "inventario")[1])
 
+    @mock_patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "fake", "TELEGRAM_BOT_USERNAME": "test_bot"})
+    def test_opening_first_of_several_links_consumes_them_all(self):
+        codes = [self.post("telegram", {}).data["url"].split("start=")[1] for _ in range(3)]
+        self.assertIn("Cuenta vinculada.", self.update(1, "/start " + codes[0])[1])
+        self.assertTrue(self.client.get("/api/household/telegram/").data["linked"])
+        self.assertIn("ya está vinculado", self.update(2, "/start " + codes[0])[1])
+        for number, code in enumerate(codes, 3):
+            self.assertIn("caducado", self.update(number, "/start " + code, chat=43)[1])
+
+    @mock_patch.dict("os.environ", {"TELEGRAM_BOT_TOKEN": "fake", "TELEGRAM_BOT_USERNAME": "test_bot"})
+    def test_new_link_does_not_extend_original_deadline(self):
+        now = timezone.now()
+        with mock_patch("django.utils.timezone.now", return_value=now):
+            old = self.post("telegram", {}).data["url"].split("start=")[1]
+        with mock_patch("django.utils.timezone.now", return_value=now + timedelta(minutes=9)):
+            new = self.post("telegram", {}).data["url"].split("start=")[1]
+        with mock_patch("django.utils.timezone.now", return_value=now + timedelta(minutes=11)):
+            self.assertIn("caducado", self.update(1, "/start " + old)[1])
+            self.assertIn("Cuenta vinculada.", self.update(2, "/start " + new)[1])
+
     def test_reminder_retry_snooze_complete_and_recipient(self):
         bot = Mock()
         TelegramAccount.objects.create(user=self.user, family=self.family, chat_id=42)
