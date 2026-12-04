@@ -1,0 +1,119 @@
+"""Small, deterministic household vocabulary shared by the web and the bot."""
+import re
+from datetime import datetime, timedelta, timezone as utc_timezone
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.exceptions import ValidationError
+
+from . import chat_shopping
+from .models import Product, Task, WatchItem
+from .serializers import TaskSerializer, WatchSerializer
+from .shopping import lock_family
+from .tasks import transfer_if_completed
+
+
+HELP = ("Lista · Inventario · Mis tareas · Ocio\n"
+        "Apunta 2 leche · Tarea montar la cama · Ver serie Severance\n"
+        "Aviso DD/MM/AAAA HH:MM Descongelar la cena\n"
+        "Compré 4 leche · Asignar 12 a usuario · Hecha 12 · Posponer 12 (una hora)")
+
+
+def lines_or_empty(rows, empty):
+    return "\n".join(rows) or empty
+
+
+@transaction.atomic
+def interpret(user, family, message):
+    text = message.strip().lstrip("/")
+    command = text.casefold()
+    products = Product.objects.filter(family=family)
+    tasks = Task.objects.filter(family=family).exclude(state=Task.State.DONE)
+    if command in {"lista", "inventario"}:
+        field = "wanted" if command == "lista" else "stock"
+        rows = products.filter(**{field + "__gt": 0})
+        return lines_or_empty((f"{p.name} · {getattr(p, field)} {p.unit} ({p.get_location_display()})"
+                               for p in rows), "La lista está vacía.")
+    if command in {"mis tareas", "tareas"}:
+        if command == "mis tareas":
+            tasks = tasks.filter(assignee=user)
+        return lines_or_empty((f"#{t.pk} {t.title} · {t.get_state_display()}" for t in tasks),
+                              "No hay tareas pendientes.")
+    if command == "ocio":
+        return lines_or_empty(WatchItem.objects.filter(family=family, watched=False)
+                              .values_list("title", flat=True), "No hay títulos pendientes.")
+    match = re.fullmatch(r"aviso (\d{2}/\d{2}/\d{4} \d{2}:\d{2}) (.+)", text, re.I)
+    if match:
+        zone = ZoneInfo(settings.HOUSEHOLD_TIME_ZONE)
+        try:
+            local = datetime.strptime(match[1], "%d/%m/%Y %H:%M")
+        except ValueError:
+            raise ValidationError("Fecha u hora no válida.")
+        when = local.replace(tzinfo=zone)
+        if (when.utcoffset() != when.replace(fold=1).utcoffset() or
+                when.astimezone(utc_timezone.utc).astimezone(zone).replace(tzinfo=None) != local):
+            raise ValidationError("Elige otra hora fuera del cambio de horario.")
+        if when <= timezone.now():
+            raise ValidationError("Elige una fecha futura.")
+        serializer = TaskSerializer(data={"title": match[2], "assignee": user.pk, "remind_at": when},
+                                    context={"family": family})
+        serializer.is_valid(raise_exception=True)
+        task = serializer.save(family=family)
+        return f"Aviso #{task.pk}: {task.title} · {match[1]} ({zone.key})"
+    if command.startswith("tarea "):
+        serializer = TaskSerializer(data={"title": text[6:], "assignee": user.pk}, context={"family": family})
+        serializer.is_valid(raise_exception=True)
+        task = serializer.save(family=family)
+        return f"Tarea #{task.pk} asignada a ti: {task.title}"
+    match = re.fullmatch(r"compr[eé] ([1-9]\d{0,5}) (.{1,100})", text, re.I)
+    if match:
+        return chat_shopping.propose(user, family, match[2], int(match[1]))
+    match = re.fullmatch(r"confirmar compra (\d{1,18})", command)
+    if match:
+        return chat_shopping.confirm(user, family, match[1])
+    match = re.fullmatch(r"asignar #?(\d{1,18}) a (.+)", text, re.I)
+    if match:
+        assignee = get_object_or_404(get_user_model(), username=match[2], profile__family=family, is_active=True)
+        task = get_object_or_404(Task.objects.select_for_update(), family=family, pk=match[1])
+        task.assignee = assignee
+        task.save(update_fields=["assignee"])
+        return f"{task.title} · Responsable: {assignee.username}"
+    match = re.fullmatch(r"ver (serie|película|otro) (.+)", text, re.I)
+    if match:
+        kind = {"serie": "series", "película": "film", "otro": "other"}[match[1].casefold()]
+        serializer = WatchSerializer(data={"kind": kind, "title": match[2]})
+        serializer.is_valid(raise_exception=True)
+        return f"Guardado: {serializer.save(family=family).title}"
+    match = re.fullmatch(r"apunta ([1-9]\d{0,5}) (.{1,100})", text, re.I)
+    if match:
+        lock_family(family)
+        matches = products.filter(name__iexact=match[2])
+        if matches.count() > 1:
+            raise ValidationError("Hay varias ubicaciones. Elige el producto desde Hogar.")
+        product = matches.first() or Product(family=family, name=match[2])
+        product.wanted += int(match[1])
+        if product.wanted > 1000000:
+            raise ValidationError("Cantidad fuera de rango.")
+        product.version += 1
+        product.save()
+        return f"En la lista: {product.name} · {product.wanted} {product.unit}"
+    match = re.fullmatch(r"(hecha|posponer) #?(\d{1,18})", command)
+    if match:
+        lock_family(family)
+        task = get_object_or_404(Task.objects.select_for_update(), family=family, pk=match[2])
+        if match[1] == "hecha":
+            task.state = Task.State.DONE
+            task.save(update_fields=["state"])
+            transfer_if_completed(task)
+            return f"Hecha: {task.title}"
+        if task.state == Task.State.DONE:
+            return f"Ya está hecha: {task.title}"
+        task.remind_at = timezone.now() + timedelta(hours=1)
+        task.save(update_fields=["remind_at"])
+        return f"Recordatorio pospuesto una hora: {task.title}"
+    return HELP
