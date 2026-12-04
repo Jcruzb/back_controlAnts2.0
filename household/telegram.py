@@ -1,8 +1,10 @@
 """Outbound-only adapter. Run one polling worker per bot token."""
 import hashlib
 import json
+import time
 from datetime import timedelta
-from urllib.error import URLError
+from http.client import HTTPException
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
 from django.db import transaction
@@ -18,7 +20,10 @@ from .telegram_transport import TelegramHTTPSHandler
 
 
 class TelegramUnavailable(Exception):
-    pass
+    def __init__(self, method, reason="transport", retryable=True, retry_after=0):
+        super().__init__(f"{method}: {reason}")
+        self.retryable = retryable
+        self.retry_after = retry_after
 
 
 class Bot:
@@ -34,10 +39,31 @@ class Bot:
                 payload = json.load(response)
             if payload.get("ok"):
                 return payload["result"]
-        except (URLError, OSError, ValueError):
-            pass
-        # The HTTP exception may contain the bot token in its URL.
-        raise TelegramUnavailable(method)
+        except HTTPError as exc:
+            with exc:
+                try:
+                    details = json.load(exc)
+                except (ValueError, OSError, HTTPException):
+                    details = {}
+            retry_after = details.get("parameters", {}).get("retry_after", 0) if isinstance(details, dict) else 0
+            error = TelegramUnavailable(method, f"HTTP {exc.code}", exc.code == 429 or exc.code >= 500,
+                                        retry_after if isinstance(retry_after, int) else 0)
+        except (URLError, OSError, ValueError, HTTPException) as exc:
+            # Only log the class: exception messages may contain the bot token.
+            error = TelegramUnavailable(method, type(exc).__name__)
+        else:
+            error = TelegramUnavailable(method, "invalid response", retryable=False)
+        raise error
+
+    def send_reply(self, **params):
+        # Retry only this outgoing message; never run the household command twice.
+        for attempt in range(3):
+            try:
+                return self.call("sendMessage", **params)
+            except TelegramUnavailable as exc:
+                if not exc.retryable or attempt == 2 or exc.retry_after > 60:
+                    raise
+                time.sleep(max(2 ** attempt, exc.retry_after))
 
 
 def link(chat, code):

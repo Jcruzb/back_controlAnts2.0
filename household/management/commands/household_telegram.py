@@ -30,7 +30,7 @@ class Command(BaseCommand):
                         chat, reply, markup = result
                         for start in range(0, len(reply), 4000):
                             options_for_chunk = {"reply_markup": markup} if markup and start + 4000 >= len(reply) else {}
-                            bot.call("sendMessage", chat_id=chat, text=reply[start:start + 4000], **options_for_chunk)
+                            bot.send_reply(chat_id=chat, text=reply[start:start + 4000], **options_for_chunk)
             except TelegramUnavailable as exc:
                 self.stderr.write(f"Telegram no disponible ({exc}).")
                 if options["once"]:
