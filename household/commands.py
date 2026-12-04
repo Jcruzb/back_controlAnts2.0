@@ -28,6 +28,32 @@ def lines_or_empty(rows, empty):
     return "\n".join(rows) or empty
 
 
+def family_members(family):
+    return get_user_model().objects.filter(profile__family=family, is_active=True).order_by("first_name", "username")
+
+
+def resolve_assignee(user, family, name):
+    members = family_members(family)
+    key = " ".join(name.casefold().split())
+    if key in {"mí", "mi", "yo"}:
+        return members.get(pk=user.pk)
+    if re.fullmatch(r"id:\d{1,18}", key):
+        matches = list(members.filter(pk=key[3:]))
+    elif key.startswith("@"):
+        matches = list(members.filter(username__iexact=name.strip()[1:]))
+    else:
+        matches = []
+        for member in members:
+            full = " ".join(member.get_full_name().casefold().split())
+            if member.username.casefold() == key or full == key or full.startswith(key + " "):
+                matches.append(member)
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise ValidationError("Hay varias personas con ese nombre. Elige el responsable en Asignar tarea o usa @usuario.")
+    raise ValidationError("No encuentro ese responsable en tu hogar. Usa Asignar tarea para elegirlo de la lista.")
+
+
 @transaction.atomic
 def interpret(user, family, message):
     text = message.strip().lstrip("/")
@@ -78,11 +104,18 @@ def interpret(user, family, message):
         return chat_shopping.confirm(user, family, match[1])
     match = re.fullmatch(r"asignar #?(\d{1,18}) a (.+)", text, re.I)
     if match:
-        assignee = get_object_or_404(get_user_model(), username=match[2], profile__family=family, is_active=True)
-        task = get_object_or_404(Task.objects.select_for_update(), family=family, pk=match[1])
+        task = Task.objects.select_for_update().filter(family=family, pk=match[1]).first()
+        if not task:
+            raise ValidationError("Esa tarea no está en tu hogar. Consulta Tareas para ver los números disponibles.")
+        if task.state == Task.State.DONE:
+            raise ValidationError("Esa tarea ya está hecha.")
+        assignee = resolve_assignee(user, family, match[2])
+        if task.assignee_id == assignee.pk:
+            who = "ti" if user.pk == assignee.pk else assignee.get_full_name() or assignee.username
+            return f"#{task.pk} {task.title} ya está asignada a {who}."
         task.assignee = assignee
         task.save(update_fields=["assignee"])
-        return f"{task.title} · Responsable: {assignee.username}"
+        return f"#{task.pk} {task.title} · Responsable: {assignee.get_full_name() or assignee.username}"
     match = re.fullmatch(r"ver (serie|película|otro) (.+)", text, re.I)
     if match:
         kind = {"serie": "series", "película": "film", "otro": "other"}[match[1].casefold()]

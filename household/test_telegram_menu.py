@@ -41,3 +41,26 @@ class TelegramMenuTests(TestCase):
     def test_menu_requires_link_and_private_chat(self):
         self.assertIsNone(self.send("/menu", kind="supergroup"))
         self.assertIsNone(self.send("/menu", chat=32)[2])
+
+    def test_assignment_uses_family_buttons_and_supports_display_name(self):
+        self.account.user.first_name = "Juan Carlos"
+        self.account.user.save()
+        task = Task.objects.create(family=self.account.family, title="Cama", assignee=self.account.user)
+        member = User.objects.create_user("blanca-login", first_name="Blanca")
+        member.profile.family = self.account.family
+        member.profile.save()
+        selection = self.send("Asignar tarea")[2]["keyboard"][0][0]
+        buttons = self.send(selection)[2]["keyboard"]
+        self.assertIn("ya está asignada a ti", self.send(buttons[0][0])[1])
+        self.assertIn("Blanca", self.send(buttons[1][0])[1])
+        task.refresh_from_db()
+        self.assertEqual(task.assignee, member)
+        self.assertIn("Juan Carlos", self.send(f"Asignar {task.pk} a Juan")[1])
+        self.assertIn("ya está asignada a ti", self.send(f"Asignar {task.pk} a Juan Carlos")[1])
+        outsider = User.objects.create_user("externo")
+        self.assertIn("responsable", self.send(f"Extraño · tarea #{task.pk} · usuario #{outsider.pk}")[1])
+        task.refresh_from_db()
+        self.assertEqual(task.assignee, self.account.user)
+        member.first_name = "Juan Pablo"
+        member.save()
+        self.assertIn("varias personas", self.send(f"Asignar {task.pk} a Juan")[1])

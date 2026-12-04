@@ -24,13 +24,10 @@ class Command(BaseCommand):
                 cursor, _ = BotCursor.objects.get_or_create(pk=1)
                 updates = bot.call("getUpdates", offset=next_offset(cursor), timeout=0 if options["once"] else 10,
                                    allowed_updates=["message"])
+                batch_received = time.time()
+                batch_started = time.monotonic()
                 for update in updates:
-                    result = handle_update(update)
-                    if result:
-                        chat, reply, markup = result
-                        for start in range(0, len(reply), 4000):
-                            options_for_chunk = {"reply_markup": markup} if markup and start + 4000 >= len(reply) else {}
-                            bot.send_reply(chat_id=chat, text=reply[start:start + 4000], **options_for_chunk)
+                    self.process_update(bot, update, batch_received, batch_started)
             except TelegramUnavailable as exc:
                 self.stderr.write(f"Telegram no disponible ({exc}).")
                 if options["once"]:
@@ -38,3 +35,26 @@ class Command(BaseCommand):
                 time.sleep(5)
             if options["once"]:
                 return
+
+
+    def process_update(self, bot, update, batch_received, batch_started):
+        started = time.monotonic()
+        result = handle_update(update)
+        if not result:
+            return
+        chat, reply, markup = result
+        sending = time.monotonic()
+        outcome = "error"
+        try:
+            for start in range(0, len(reply), 4000):
+                options = {"reply_markup": markup} if markup and start + 4000 >= len(reply) else {}
+                bot.send_reply(chat_id=chat, text=reply[start:start + 4000], **options)
+            outcome = "accepted"
+        finally:
+            # Telegram timestamps have one-second resolution. Never log text or chat IDs.
+            sent_at = update["message"].get("date")
+            age_seconds = int(batch_received) - sent_at if isinstance(sent_at, int) else "unknown"
+            self.stderr.write(f"Nilo reply={outcome} inbound_age_s={age_seconds} "
+                              f"batch_queue_ms={(started - batch_started) * 1000:.0f} "
+                              f"work_ms={(sending - started) * 1000:.0f} "
+                              f"send_ms={(time.monotonic() - sending) * 1000:.0f}")

@@ -2,7 +2,8 @@
 import os
 import re
 
-from .commands import HELP, interpret
+from .commands import HELP, family_members, interpret
+from .models import Task
 
 
 def keyboard(*rows):
@@ -31,6 +32,30 @@ PROMPTS = {
 PREFIXES = {prompt: prefix for prompt, prefix in PROMPTS.values()}
 
 
+def assignment_tasks(account, before=None):
+    pending = Task.objects.filter(family=account.family).exclude(state=Task.State.DONE).order_by("-pk")
+    if before:
+        pending = pending.filter(pk__lt=before)
+    tasks = list(pending[:9])
+    if not tasks:
+        return "No hay tareas pendientes en esta lista.", SECTIONS["Tareas y avisos"]
+    rows = [[f"Elegir tarea #{t.pk} · {t.title[:50]}"] for t in tasks[:8]]
+    if len(tasks) > 8:
+        rows.append([f"Más tareas desde #{tasks[7].pk}"])
+    return "¿Qué tarea quieres asignar?", keyboard(*rows, ["Menú"])
+
+
+def assignment_members(account, task_id):
+    task = Task.objects.filter(pk=task_id, family=account.family).exclude(state=Task.State.DONE).first()
+    if not task:
+        return "Esa tarea ya no está pendiente. Vuelve a elegirla.", SECTIONS["Tareas y avisos"]
+    rows = [[f"Asignar #{task.pk} a mí"]]
+    for member in family_members(account.family).exclude(pk=account.user_id):
+        label = member.get_full_name() or member.username
+        rows.append([f"{label[:55]} · tarea #{task.pk} · usuario #{member.pk}"])
+    return f"¿Quién se encarga de «{task.title}»?", keyboard(*rows, ["Menú"])
+
+
 def menu_reply(account, message):
     text = message.get("text", "").strip()
     if text.casefold() in {"/menu", "/menú", "menú", "menu", "/start", "/cancelar"}:
@@ -43,6 +68,17 @@ def menu_reply(account, message):
             [{"text": "Añadir gasto", "url": origin + "/expenses/new"},
              {"text": "Ver gastos", "url": origin + "/expenses"}],
         ]}
+    if text == "Asignar tarea":
+        return assignment_tasks(account)
+    more = re.fullmatch(r"Más tareas desde #(\d{1,18})", text)
+    if more:
+        return assignment_tasks(account, more[1])
+    selected = re.fullmatch(r"Elegir tarea #(\d{1,18}) · [\s\S]*", text)
+    if selected:
+        return assignment_members(account, selected[1])
+    chosen = re.fullmatch(r"[\s\S]* · tarea #(\d{1,18}) · usuario #(\d{1,18})", text)
+    if chosen:
+        return interpret(account.user, account.family, f"Asignar #{chosen[1]} a id:{chosen[2]}"), SECTIONS["Tareas y avisos"]
     if text in PROMPTS:
         return PROMPTS[text][0], {"force_reply": True}
     parent = message.get("reply_to_message") or {}
