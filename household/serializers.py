@@ -18,8 +18,8 @@ class ProductSerializer(serializers.ModelSerializer):
 class TaskSerializer(serializers.ModelSerializer):
     class Meta:
         model = Task
-        fields = ["id", "title", "assignee", "state", "remind_at", "frozen_product", "portions", "transferred_at"]
-        read_only_fields = ["transferred_at"]
+        fields = ["id", "title", "assignee", "state", "remind_at", "frozen_product", "portions", "transferred_at", "accepted_at"]
+        read_only_fields = ["transferred_at", "accepted_at"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -56,6 +56,7 @@ class LineSerializer(serializers.Serializer):
 
 
 class NewExpense(serializers.Serializer):
+    payer = serializers.IntegerField(min_value=1, required=False)
     date = serializers.DateField()
     amount = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
     category = serializers.IntegerField(min_value=1)

@@ -61,6 +61,16 @@ class HouseholdFlowTests(APITestCase):
         self.assertEqual(str(Expense.objects.get(payer=self.user).amount), "38.50")
         self.assert_stock(5, 2)
 
+    def test_reviewed_payer_must_belong_to_family(self):
+        body = self.purchase(new_expense={**self.cost(), "payer": self.other.pk})
+        self.assertEqual(self.post("checkout", body).status_code, 400)
+        self.assert_stock(1, 6)
+        profile = self.other.profile
+        profile.family = self.family
+        profile.save(update_fields=["family"])
+        self.assertEqual(self.post("checkout", body).status_code, 201)
+        self.assertEqual(Expense.objects.get().payer_id, self.other.pk)
+
     def test_closed_month_rolls_back_cart(self):
         Month.objects.create(family=self.family, month=12, year=2026, is_closed=True)
         self.assertEqual(self.post("checkout", self.purchase(new_expense=self.cost())).status_code, 400)
