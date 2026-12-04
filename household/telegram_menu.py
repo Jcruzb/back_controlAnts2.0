@@ -4,6 +4,7 @@ import re
 
 from .commands import HELP, family_members, interpret
 from .models import Task
+from .telegram_checkout import dispatch
 
 
 def keyboard(*rows):
@@ -12,7 +13,7 @@ def keyboard(*rows):
 
 HOME = keyboard(["Compra y despensa", "Tareas y avisos"], ["Gastos", "Películas y series"])
 SECTIONS = {
-    "Compra y despensa": keyboard(["Añadir producto", "Registrar compra"], ["Lista", "Inventario"], ["Menú"]),
+    "Compra y despensa": keyboard(["Empezar compra", "Retomar borrador"], ["Añadir producto", "Registrar compra"], ["Lista", "Inventario"], ["Menú"]),
     "Tareas y avisos": keyboard(["Nueva tarea", "Crear aviso"], ["Mis tareas", "Tareas"],
                                ["Asignar tarea", "Completar tarea"], ["Menú"]),
     "Películas y series": keyboard(["Añadir película", "Añadir serie"], ["Ocio", "Menú"]),
@@ -56,13 +57,15 @@ def assignment_members(account, task_id):
     return f"¿Quién se encarga de «{task.title}»?", keyboard(*rows, ["Menú"])
 
 
-def menu_reply(account, message):
+def menu_reply(account, message, bot=None):
     text = message.get("text", "").strip()
     if text.casefold() in {"/menu", "/menú", "menú", "menu", "/start", "/cancelar"}:
         return "¿Qué quieres hacer?", HOME
     if text in SECTIONS:
         return text + " · Elige una opción.", SECTIONS[text]
     if text == "Gastos":
+        return "¿Qué quieres hacer con tus gastos?", keyboard(["Añadir gasto", "Ver gastos"], ["Retomar borrador", "Menú"])
+    if text == "Ver gastos":
         origin = os.environ.get("CONTROLANTS_WEB_URL", "https://juancarloscruz.tech").rstrip("/")
         return "Abre ControlAnts para registrar o consultar tus gastos.", {"inline_keyboard": [
             [{"text": "Añadir gasto", "url": origin + "/expenses/new"},
@@ -87,6 +90,10 @@ def menu_reply(account, message):
         if not text or len(prefix) + 1 + len(text) > 250:
             return parent["text"], {"force_reply": True}
         text = f"{prefix} {text}"
+    if not prefix:
+        checkout_reply = dispatch(account, message, bot=bot)
+        if checkout_reply:
+            return checkout_reply
     reply = interpret(account.user, account.family, text[:250])
     if prefix and reply == HELP:
         return parent["text"], {"force_reply": True}

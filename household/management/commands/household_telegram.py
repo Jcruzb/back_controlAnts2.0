@@ -2,6 +2,7 @@ import os
 import time
 from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections
+from household.assignments import deliver_assignments
 from household.models import BotCursor
 from household.telegram import Bot, TelegramUnavailable, deliver_reminders, handle_update, next_offset
 
@@ -20,6 +21,7 @@ class Command(BaseCommand):
         while True:
             close_old_connections()
             try:
+                deliver_assignments(bot)
                 deliver_reminders(bot)
                 cursor, _ = BotCursor.objects.get_or_create(pk=1)
                 updates = bot.call("getUpdates", offset=next_offset(cursor), timeout=0 if options["once"] else 10,
@@ -39,7 +41,7 @@ class Command(BaseCommand):
 
     def process_update(self, bot, update, batch_received, batch_started):
         started = time.monotonic()
-        result = handle_update(update)
+        result = handle_update(update, bot=bot)
         if not result:
             return
         chat, reply, markup = result

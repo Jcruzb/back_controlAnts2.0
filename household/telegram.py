@@ -102,7 +102,7 @@ def next_offset(cursor):
 
 
 @transaction.atomic
-def handle_update(update):
+def handle_update(update, bot=None):
     cursor, _ = BotCursor.objects.select_for_update().get_or_create(pk=1)
     if update["update_id"] < next_offset(cursor):
         return None
@@ -123,7 +123,7 @@ def handle_update(update):
         return chat_id, "Vincula tu cuenta desde Hogar en ControlAnts.", None
     markup = HOME
     try:
-        reply, markup = menu_reply(account, message)
+        reply, markup = menu_reply(account, message, bot=bot)
     except Http404:
         reply = "Ese elemento no está disponible en tu hogar."
     except APIException as exc:

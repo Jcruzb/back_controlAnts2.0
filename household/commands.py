@@ -12,6 +12,7 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from . import chat_shopping
+from .assignments import queue_assignment
 from .models import Product, Task, WatchItem
 from .serializers import TaskSerializer, WatchSerializer
 from .shopping import lock_family
@@ -68,7 +69,7 @@ def interpret(user, family, message):
     if command in {"mis tareas", "tareas"}:
         if command == "mis tareas":
             tasks = tasks.filter(assignee=user)
-        return lines_or_empty((f"#{t.pk} {t.title} · {t.get_state_display()}" for t in tasks),
+        return lines_or_empty((f"#{t.pk} {t.title} · {t.get_state_display()}" + (" · Aceptada" if t.accepted_at else "") for t in tasks),
                               "No hay tareas pendientes.")
     if command == "ocio":
         return lines_or_empty(WatchItem.objects.filter(family=family, watched=False)
@@ -102,6 +103,13 @@ def interpret(user, family, message):
     match = re.fullmatch(r"confirmar compra (\d{1,18})", command)
     if match:
         return chat_shopping.confirm(user, family, match[1])
+    accepted = re.fullmatch(r"me encargo #?(\d{1,18})", command)
+    if accepted:
+        task = get_object_or_404(tasks.select_for_update(), pk=accepted[1], assignee=user)
+        if not task.accepted_at:
+            task.accepted_at = timezone.now()
+            task.save(update_fields=["accepted_at"])
+        return f"Confirmado. Te encargas de #{task.pk}: {task.title}."
     match = re.fullmatch(r"asignar #?(\d{1,18}) a (.+)", text, re.I)
     if match:
         task = Task.objects.select_for_update().filter(family=family, pk=match[1]).first()
@@ -113,8 +121,10 @@ def interpret(user, family, message):
         if task.assignee_id == assignee.pk:
             who = "ti" if user.pk == assignee.pk else assignee.get_full_name() or assignee.username
             return f"#{task.pk} {task.title} ya está asignada a {who}."
+        previous = task.assignee_id
         task.assignee = assignee
         task.save(update_fields=["assignee"])
+        queue_assignment(task, user, previous)
         return f"#{task.pk} {task.title} · Responsable: {assignee.get_full_name() or assignee.username}"
     match = re.fullmatch(r"ver (serie|película|otro) (.+)", text, re.I)
     if match:

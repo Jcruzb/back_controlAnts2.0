@@ -36,7 +36,8 @@ class TelegramMenuTests(TestCase):
         prompt = self.send("Registrar compra")[1]
         confirmation = self.send("1 leche", parent=prompt)[2]["keyboard"][0][0]
         self.assertIn("confirmada", self.send(confirmation)[1])
-        self.assertTrue(self.send("Gastos")[2]["inline_keyboard"][0][0]["url"].endswith("/expenses/new"))
+        self.assertIn("Añadir gasto", self.send("Gastos")[2]["keyboard"][0])
+        self.assertTrue(self.send("Ver gastos")[2]["inline_keyboard"][0][0]["url"].endswith("/expenses/new"))
 
     def test_menu_requires_link_and_private_chat(self):
         self.assertIsNone(self.send("/menu", kind="supergroup"))

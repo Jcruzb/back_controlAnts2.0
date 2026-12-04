@@ -11,8 +11,9 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.models import Profile
+from .assignments import queue_assignment
 from .commands import interpret
-from .models import PreviousTelegramLink, Product, Task, TelegramAccount, WatchItem
+from .models import PreviousTelegramLink, TelegramBasket, Product, Task, TelegramAccount, WatchItem
 from .serializers import CheckoutSerializer, ProductSerializer, TaskSerializer, WatchSerializer
 from .tasks import transfer_if_completed
 from .shopping import Conflict, checkout, lock_family
@@ -75,8 +76,16 @@ class Tasks(HouseholdCollection):
     serializer_class = TaskSerializer
 
 
+    @transaction.atomic
+    def perform_create(self, serializer):
+        task = serializer.save(family=family_for(self.request.user))
+        queue_assignment(task, self.request.user, None)
+
     def perform_update(self, serializer):
-        transfer_if_completed(serializer.save())
+        previous = serializer.instance.assignee_id
+        task = serializer.save()
+        transfer_if_completed(task)
+        queue_assignment(task, self.request.user, previous)
 
 
 class Watchlist(HouseholdCollection):
@@ -117,6 +126,7 @@ def telegram_account(request):
     now = timezone.now()
     PreviousTelegramLink.objects.filter(expires__lte=now).delete()
     if account.family_id != family.pk:
+        TelegramBasket.objects.filter(account=account).delete()
         PreviousTelegramLink.objects.filter(account=account).delete()
         account.family = family
         account.chat_id = None

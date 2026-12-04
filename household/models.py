@@ -53,6 +53,7 @@ class Task(FamilyRecord):
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                  on_delete=models.SET_NULL)
     state = models.CharField(max_length=10, choices=State.choices, default=State.OPEN)
+    accepted_at = models.DateTimeField(null=True, blank=True)
     remind_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     class Meta:
@@ -109,3 +110,17 @@ class ShoppingDraft(FamilyRecord):
     quantity = models.PositiveIntegerField()
     key = models.UUIDField(unique=True)
     expires = models.DateTimeField()
+
+
+class TelegramBasket(models.Model):
+    account = models.OneToOneField(TelegramAccount, on_delete=models.CASCADE)
+    contents = models.JSONField(default=dict)
+    revision = models.PositiveIntegerField(default=1)
+
+
+class AssignmentNotice(models.Model):
+    task = models.OneToOneField(Task, on_delete=models.CASCADE)
+    account = models.ForeignKey(TelegramAccount, on_delete=models.CASCADE)
+    assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    retry_at = models.DateTimeField(db_index=True)
+    failures = models.PositiveIntegerField(default=0)
