@@ -1,0 +1,39 @@
+import os
+import time
+from django.core.management.base import BaseCommand, CommandError
+from django.db import close_old_connections
+from household.models import BotCursor
+from household.telegram import Bot, TelegramUnavailable, deliver_reminders, handle_update, next_offset
+
+
+class Command(BaseCommand):
+    help = "Recibe órdenes privadas y envía recordatorios del hogar por Telegram."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--once", action="store_true")
+
+    def handle(self, *args, **options):
+        token = os.environ.get("TELEGRAM_BOT_TOKEN")
+        if not token:
+            raise CommandError("Configura TELEGRAM_BOT_TOKEN en el entorno del backend.")
+        bot = Bot(token)
+        while True:
+            close_old_connections()
+            try:
+                deliver_reminders(bot)
+                cursor, _ = BotCursor.objects.get_or_create(pk=1)
+                updates = bot.call("getUpdates", offset=next_offset(cursor), timeout=0 if options["once"] else 10,
+                                   allowed_updates=["message"])
+                for update in updates:
+                    result = handle_update(update)
+                    if result:
+                        chat, reply = result
+                        for start in range(0, len(reply), 4000):
+                            bot.call("sendMessage", chat_id=chat, text=reply[start:start + 4000])
+            except TelegramUnavailable as exc:
+                self.stderr.write(f"Telegram no disponible ({exc}).")
+                if options["once"]:
+                    raise CommandError("Ciclo incompleto.")
+                time.sleep(5)
+            if options["once"]:
+                return

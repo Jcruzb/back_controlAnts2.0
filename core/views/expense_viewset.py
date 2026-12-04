@@ -8,11 +8,8 @@ from django.shortcuts import get_object_or_404
 
 from core.models import Expense, Profile, Month, FinancingPayment
 from core.serializers.expense_serializer import ExpenseSerializer
-from core.services.recurring_payment_service import (
-    get_or_create_recurring_payment_occurrence,
-)
-from core.services.planned_payment_service import (
-    get_or_create_planned_expense_occurrence,
+from core.services.expense_creation import (
+    create_expense, ensure_recurring_occurrence_is_open, ensure_planned_occurrence_is_open,
 )
 
 
@@ -24,45 +21,6 @@ class ExpenseViewSet(ModelViewSet):
         if self.request.query_params.get('year') and self.request.query_params.get('month'):
             return None
         return super().paginate_queryset(queryset)
-
-    def _ensure_recurring_occurrence_is_open(self, *, recurring_payment, month):
-        if recurring_payment is None:
-            return
-
-        occurrence = get_or_create_recurring_payment_occurrence(
-            recurring_payment=recurring_payment,
-            month=month,
-        )
-        if occurrence.is_completed:
-            raise ValidationError(
-                {
-                    'recurring_payment': (
-                        'This recurring payment is completed for the selected month. '
-                        'Reopen it before changing its movements.'
-                    )
-                }
-            )
-
-    def _ensure_planned_occurrence_is_open(
-        self, *, planned_expense, planned_expense_plan, month
-    ):
-        if planned_expense is None and planned_expense_plan is None:
-            return
-
-        occurrence = get_or_create_planned_expense_occurrence(
-            planned_expense=planned_expense,
-            planned_expense_plan=planned_expense_plan,
-            month=month,
-        )
-        if occurrence.is_completed:
-            raise ValidationError(
-                {
-                    "planned_payment": (
-                        "This planned payment is completed for the selected month. "
-                        "Reopen it before changing its movements."
-                    )
-                }
-            )
 
     def get_queryset(self):
         profile = get_object_or_404(Profile, user=self.request.user)
@@ -126,44 +84,7 @@ class ExpenseViewSet(ModelViewSet):
         return convert_expense(self, request, pk)
 
     def perform_create(self, serializer):
-        profile = get_object_or_404(Profile, user=self.request.user)
-
-        expense_date = serializer.validated_data.get('date')
-        if not expense_date:
-            raise ValidationError({'date': 'Date is required'})
-
-        month_obj, _ = Month.objects.get_or_create(
-            family=profile.family,
-            year=expense_date.year,
-            month=expense_date.month,
-            defaults={'is_closed': False},
-        )
-
-        if month_obj.is_closed:
-            raise ValidationError('This month is closed and cannot be modified')
-
-        amount = serializer.validated_data.get('amount')
-        if amount is None or amount <= 0:
-            raise ValidationError({'amount': 'Amount must be greater than 0'})
-
-        self._ensure_recurring_occurrence_is_open(
-            recurring_payment=serializer.validated_data.get('recurring_payment'),
-            month=month_obj,
-        )
-        self._ensure_planned_occurrence_is_open(
-            planned_expense=serializer.validated_data.get("planned_expense"),
-            planned_expense_plan=serializer.validated_data.get("planned_expense_plan"),
-            month=month_obj,
-        )
-
-        save_kwargs = {
-            'user': self.request.user,
-            'month': month_obj,
-        }
-        if 'payer' not in serializer.validated_data:
-            save_kwargs['payer'] = self.request.user
-
-        serializer.save(**save_kwargs)
+        create_expense(self.request.user, serializer)
 
     def perform_update(self, serializer):
         instance = self.get_object()
@@ -174,11 +95,11 @@ class ExpenseViewSet(ModelViewSet):
         if instance.month.is_closed:
             raise ValidationError('This month is closed and cannot be modified')
 
-        self._ensure_recurring_occurrence_is_open(
+        ensure_recurring_occurrence_is_open(
             recurring_payment=instance.recurring_payment,
             month=instance.month,
         )
-        self._ensure_planned_occurrence_is_open(
+        ensure_planned_occurrence_is_open(
             planned_expense=instance.planned_expense,
             planned_expense_plan=instance.planned_expense_plan,
             month=instance.month,
@@ -204,13 +125,13 @@ class ExpenseViewSet(ModelViewSet):
             if month_obj.is_closed:
                 raise ValidationError('This month is closed and cannot be modified')
 
-            self._ensure_recurring_occurrence_is_open(
+            ensure_recurring_occurrence_is_open(
                 recurring_payment=serializer.validated_data.get(
                     'recurring_payment', instance.recurring_payment
                 ),
                 month=month_obj,
             )
-            self._ensure_planned_occurrence_is_open(
+            ensure_planned_occurrence_is_open(
                 planned_expense=serializer.validated_data.get(
                     "planned_expense", instance.planned_expense
                 ),
@@ -223,13 +144,13 @@ class ExpenseViewSet(ModelViewSet):
             serializer.save(month=month_obj)
             return
 
-        self._ensure_recurring_occurrence_is_open(
+        ensure_recurring_occurrence_is_open(
             recurring_payment=serializer.validated_data.get(
                 'recurring_payment', instance.recurring_payment
             ),
             month=instance.month,
         )
-        self._ensure_planned_occurrence_is_open(
+        ensure_planned_occurrence_is_open(
             planned_expense=serializer.validated_data.get(
                 "planned_expense", instance.planned_expense
             ),
@@ -248,11 +169,11 @@ class ExpenseViewSet(ModelViewSet):
         if instance.month.is_closed:
             raise ValidationError('This month is closed and cannot be modified')
 
-        self._ensure_recurring_occurrence_is_open(
+        ensure_recurring_occurrence_is_open(
             recurring_payment=instance.recurring_payment,
             month=instance.month,
         )
-        self._ensure_planned_occurrence_is_open(
+        ensure_planned_occurrence_is_open(
             planned_expense=instance.planned_expense,
             planned_expense_plan=instance.planned_expense_plan,
             month=instance.month,

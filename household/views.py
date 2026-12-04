@@ -1,0 +1,123 @@
+import hashlib
+import os
+import secrets
+from datetime import timedelta
+
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import mixins, serializers, viewsets
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from core.models import Profile
+from .commands import interpret
+from .models import Product, Task, TelegramAccount, WatchItem
+from .serializers import CheckoutSerializer, ProductSerializer, TaskSerializer, WatchSerializer
+from .tasks import transfer_if_completed
+from .shopping import Conflict, checkout, lock_family
+
+
+def family_for(user):
+    return get_object_or_404(Profile, user=user).family
+
+
+class HouseholdCollection(mixins.ListModelMixin, mixins.CreateModelMixin,
+                          mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    http_method_names = ["get", "post", "patch", "options", "head"]
+    pagination_class = None
+
+    def get_queryset(self):
+        return self.serializer_class.Meta.model.objects.filter(family=family_for(self.request.user))
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "family": family_for(self.request.user)}
+
+    def perform_create(self, serializer):
+        serializer.save(family=family_for(self.request.user))
+
+    @transaction.atomic
+    def partial_update(self, request, *args, **kwargs):
+        lock_family(family_for(request.user))
+        obj = get_object_or_404(self.get_queryset().select_for_update(), pk=kwargs["pk"])
+        serializer = self.get_serializer(obj, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(serializer.data)
+
+
+class Products(HouseholdCollection):
+    serializer_class = ProductSerializer
+
+    def save_product(self, serializer, **extra):
+        family = family_for(self.request.user)
+        current = serializer.instance
+        name = serializer.validated_data.get("name", getattr(current, "name", ""))
+        location = serializer.validated_data.get("location", getattr(current, "location", Product.Location.PANTRY))
+        if Product.objects.filter(family=family, name__iexact=name, location=location).exclude(
+                pk=getattr(current, "pk", None)).exists():
+            raise Conflict("El producto ya existe en esa ubicación.")
+        serializer.save(family=family, **extra)
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        lock_family(family_for(self.request.user))
+        self.save_product(serializer)
+
+    def perform_update(self, serializer):
+        version = serializer.instance.version
+        if self.request.data.get("version") != version:
+            raise Conflict()
+        self.save_product(serializer, version=version + 1)
+
+
+class Tasks(HouseholdCollection):
+    serializer_class = TaskSerializer
+
+
+    def perform_update(self, serializer):
+        transfer_if_completed(serializer.save())
+
+
+class Watchlist(HouseholdCollection):
+    serializer_class = WatchSerializer
+
+
+@api_view(["POST"])
+def confirm_purchase(request):
+    serializer = CheckoutSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    receipt, created = checkout(request.user, family_for(request.user), serializer.validated_data)
+    return Response({"id": receipt.pk, "expense": receipt.expense_id}, status=201 if created else 200)
+
+
+@api_view(["POST"])
+def command(request):
+    message = serializers.CharField(max_length=250).run_validation(request.data.get("message"))
+    return Response({"reply": interpret(request.user, family_for(request.user), message)})
+
+
+@api_view(["GET", "POST", "DELETE"])
+@transaction.atomic
+def telegram_account(request):
+    family = family_for(request.user)
+    username = os.environ.get("TELEGRAM_BOT_USERNAME", "").lstrip("@")
+    configured = bool(username and os.environ.get("TELEGRAM_BOT_TOKEN"))
+    if request.method == "GET":
+        linked = TelegramAccount.objects.filter(user=request.user, family=family, chat_id__isnull=False).exists()
+        return Response({"linked": linked, "configured": configured})
+    lock_family(family)
+    if request.method == "DELETE":
+        TelegramAccount.objects.filter(user=request.user).delete()
+        return Response(status=204)
+    if not configured:
+        return Response({"detail": "Telegram está pendiente de configurar."}, status=503)
+    code = secrets.token_urlsafe(24)
+    account, _ = TelegramAccount.objects.select_for_update().get_or_create(user=request.user, defaults={"family": family})
+    if account.family_id != family.pk:
+        account.family = family
+        account.chat_id = None
+    account.code_hash = hashlib.sha256(code.encode()).hexdigest()
+    account.expires = timezone.now() + timedelta(minutes=10)
+    account.save()
+    return Response({"url": f"https://t.me/{username}?start={code}"})

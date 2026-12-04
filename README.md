@@ -69,3 +69,7 @@ restablecer el escenario y conocer sus protecciones de entorno.
 
 Los contratos detallados, incluidos meses cerrados, pagadores y estados
 mensuales de pagos recurrentes, se mantienen en [Agent.md](Agent.md).
+
+## Hogar
+
+Consulta [el módulo de Hogar](docs/household.md) para probar la compra compartida, las tareas, el congelador, el ocio y la vinculación opcional de Telegram.
