@@ -3,7 +3,7 @@ import hashlib
 import json
 from datetime import timedelta
 from urllib.error import URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener
 
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q
@@ -13,6 +13,7 @@ from rest_framework.exceptions import APIException
 
 from .commands import HELP, interpret
 from .models import BotCursor, PreviousTelegramLink, ReminderDelivery, Task, TelegramAccount
+from .telegram_transport import TelegramHTTPSHandler
 
 
 class TelegramUnavailable(Exception):
@@ -22,12 +23,13 @@ class TelegramUnavailable(Exception):
 class Bot:
     def __init__(self, token):
         self.base = f"https://api.telegram.org/bot{token}/"
+        self.opener = build_opener(TelegramHTTPSHandler())
 
     def call(self, method, **params):
         request = Request(self.base + method, data=json.dumps(params).encode(),
                           headers={"Content-Type": "application/json"})
         try:
-            with urlopen(request, timeout=30) as response:
+            with self.opener.open(request, timeout=30) as response:
                 payload = json.load(response)
             if payload.get("ok"):
                 return payload["result"]
