@@ -124,3 +124,44 @@ class AssignmentNotice(models.Model):
     assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     retry_at = models.DateTimeField(db_index=True)
     failures = models.PositiveIntegerField(default=0)
+
+
+class SavedItem(FamilyRecord):
+    class Collection(models.TextChoices):
+        PARTY = "party", "Cumple de Joy"
+        JOY = "joy", "Recetas de Joy"
+        FOOD = "food", "Recetas de casa"
+        BOOK = "book", "Libros"
+
+    collection = models.CharField(max_length=8, choices=Collection.choices)
+    url = models.URLField(max_length=1500, blank=True)
+    title = models.CharField(max_length=180)
+    notes = models.TextField(blank=True, max_length=3000)
+    author = models.CharField(max_length=120, blank=True)
+    ingredients = models.TextField(blank=True, max_length=2000)
+    egg = models.CharField(max_length=8, default="unknown")
+    kiwi = models.CharField(max_length=8, default="unknown")
+    status = models.CharField(max_length=12, default="saved")
+    created = models.DateTimeField(auto_now_add=True)
+    saved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [models.UniqueConstraint(fields=["family","url"], condition=~models.Q(url=""), name="unique_home_saved_url")]
+
+
+class SavePrompt(models.Model):
+    account = models.OneToOneField(TelegramAccount, on_delete=models.CASCADE)
+    nonce = models.CharField(max_length=12)
+    url = models.URLField(max_length=1500)
+    title = models.CharField(max_length=180)
+    family = models.ForeignKey("core.Family", on_delete=models.CASCADE)
+    expires = models.DateTimeField()
+
+
+class ReaderDevice(models.Model):
+    digest = models.CharField(max_length=64, unique=True)
+    code = models.CharField(max_length=12, unique=True, null=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE)
+    family = models.ForeignKey("core.Family", null=True, on_delete=models.CASCADE)
+    expires = models.DateTimeField()

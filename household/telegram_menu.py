@@ -11,7 +11,7 @@ def keyboard(*rows):
     return {"keyboard": list(rows), "resize_keyboard": True, "is_persistent": True}
 
 
-HOME = keyboard(["Compra y despensa", "Tareas y avisos"], ["Gastos", "Películas y series"])
+HOME = keyboard(["Compra y despensa", "Tareas y avisos"], ["Gastos", "Películas y series"], ["Guardados"])
 SECTIONS = {
     "Compra y despensa": keyboard(["Empezar compra", "Retomar borrador"], ["Añadir producto", "Registrar compra"], ["Lista", "Inventario"], ["Menú"]),
     "Tareas y avisos": keyboard(["Nueva tarea", "Crear aviso"], ["Mis tareas", "Tareas"],
@@ -61,6 +61,10 @@ def menu_reply(account, message, bot=None):
     text = message.get("text", "").strip()
     if text.casefold() in {"/menu", "/menú", "menú", "menu", "/start", "/cancelar"}:
         return "¿Qué quieres hacer?", HOME
+    from .saved import telegram_saved
+    saved = telegram_saved(account, message)
+    if saved is not None:
+        return saved
     if text in SECTIONS:
         return text + " · Elige una opción.", SECTIONS[text]
     if text == "Gastos":

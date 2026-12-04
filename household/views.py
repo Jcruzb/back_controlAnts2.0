@@ -40,7 +40,7 @@ class HouseholdCollection(mixins.ListModelMixin, mixins.CreateModelMixin,
     @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
         lock_family(family_for(request.user))
-        obj = get_object_or_404(self.get_queryset().select_for_update(), pk=kwargs["pk"])
+        obj = get_object_or_404(self.get_queryset().select_for_update(of=("self",)), pk=kwargs["pk"])
         serializer = self.get_serializer(obj, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         self.perform_update(serializer)
