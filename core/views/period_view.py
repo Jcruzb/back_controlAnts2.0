@@ -32,7 +32,16 @@ class PeriodView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(payload(get_object_or_404(Profile, user=request.user).family))
+        family = get_object_or_404(Profile, user=request.user).family
+        data = payload(family)
+        # ?year=&month= añade las fechas de ese periodo concreto.
+        try:
+            year, month = int(request.query_params["year"]), int(request.query_params["month"])
+        except (KeyError, ValueError):
+            return Response(data)
+        if 1 <= year <= 9999 and 1 <= month <= 12:
+            data["window"] = describe(family, year, month)
+        return Response(data)
 
     def patch(self, request):
         profile = get_object_or_404(Profile, user=request.user)

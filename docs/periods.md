@@ -27,7 +27,7 @@ del 1 sin cambiar los contratos `?year=&month=`.
 
 ## API
 
-- `GET /api/period/` → `{mode, payday_hint, since, current: {year, month, starts_on, ends_on, by_payday, estimated}, payroll_plans}`.
+- `GET /api/period/` → `{mode, payday_hint, since, current: {year, month, starts_on, ends_on, by_payday, estimated}, payroll_plans}`. Con `?year=&month=` añade `window`, las fechas de ese periodo.
 - `PATCH /api/period/` (admin) `{mode, payday_hint?}`. Al pasar a `payday` rige desde el periodo siguiente al mes natural en curso.
 - `GET /api/budget/` añade `period_window` con la misma forma que `current`.
 - `POST /api/income-plans/<id>/confirm/` acepta `date` opcional (fecha real del cobro).
