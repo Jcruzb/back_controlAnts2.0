@@ -415,6 +415,7 @@ class IncomePlanViewSet(ModelViewSet):
                 'name': plan.name,
                 'plan_type': plan.plan_type,
                 'due_day': plan.due_day,
+                'opens_period': plan.opens_period,
                 'start_month': plan.start_month_id,
                 'end_month': plan.end_month_id,
                 'category': plan.category_id,

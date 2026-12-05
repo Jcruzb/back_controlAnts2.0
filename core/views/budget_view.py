@@ -85,6 +85,7 @@ def build_income_plan_month_status(family, year: int, month: int):
             'name': plan.name,
             'plan_type': plan.plan_type,
             'due_day': plan.due_day,
+            'opens_period': plan.opens_period,
             'start_month': plan.start_month_id,
             'end_month': plan.end_month_id,
             'category': plan.category_id,
