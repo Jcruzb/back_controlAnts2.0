@@ -315,6 +315,7 @@ Recurring-payment seed rows may include optional `payer` as a username. The comm
 - El mes puede empezar el día 1 o con la primera nómina (`Family.period_mode`). Reglas, API y límites en `docs/periods.md`.
 - Para saber a qué `Month` pertenece una fecha usa siempre `core.periods.month_for`; nunca `date.year/date.month`.
 - Ideas aparcadas de producto en `docs/roadmap.md`.
+- Cuentas (saldo por cuenta, opcional y apagado por defecto): `docs/accounts.md`.
 
 ## Important Files
 

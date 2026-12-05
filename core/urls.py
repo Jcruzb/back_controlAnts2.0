@@ -19,6 +19,7 @@ from core.views.auth_view import (
 )
 from core.views.family_member_view import FamilyMemberListView
 from core.views.period_view import PeriodView
+from core.views.accounts_view import AccountsView, AccountView
 from core.views.assistant_view import AssistantMessageView
 from core.views.assistant_movement_view import (AssistantMovementDraftView, AssistantMovementProposalView, AssistantMovementConfirmView)
 
@@ -90,6 +91,8 @@ urlpatterns = [
     path("budget/", BudgetView.as_view(), name="budget"),
     path("family/members/", FamilyMemberListView.as_view(), name="family-members"),
     path("period/", PeriodView.as_view(), name="period"),
+    path("accounts/", AccountsView.as_view(), name="accounts"),
+    path("accounts/<int:pk>/", AccountView.as_view(), name="account"),
     path("assistant/messages/", AssistantMessageView.as_view(), name="assistant-messages"),
 ]
 

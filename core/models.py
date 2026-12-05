@@ -21,6 +21,8 @@ class Family(models.Model):
     # Primer periodo gobernado por la nómina; los anteriores no se tocan.
     payday_since_year = models.IntegerField(null=True, blank=True)
     payday_since_month = models.IntegerField(null=True, blank=True)
+    # Módulo opcional de cuentas: saldo por cuenta, sin conexión bancaria.
+    accounts_enabled = models.BooleanField(default=False)
 
     def __str__(self):
         return self.name
@@ -75,6 +77,8 @@ class Income(models.Model):
 
     date = models.DateField()
     description = models.CharField(max_length=255, blank=True)
+    account = models.ForeignKey('MoneyAccount', null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name='incomes')
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -254,6 +258,8 @@ class Expense(models.Model):
         related_name='generated_expenses'
     )
     is_recurring = models.BooleanField(default=False)
+    account = models.ForeignKey('MoneyAccount', null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name='expenses')
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -517,3 +523,42 @@ class FinancingPayment(models.Model):
 
 # Assistant proposals are stored separately from actual money movements.
 from core.assistant.movement_models import MovementProposal, FamilyCategoryAlias  # noqa: E402,F401
+
+
+class MoneyAccount(models.Model):
+    """Cuenta de la familia cuyo saldo se lleva a mano (módulo opcional, sin banco).
+
+    Saldo = balance_start + ingresos - gastos apuntados desde start_at. Cuadrar el
+    saldo con el del banco reinicia ambos valores. Ver docs/accounts.md.
+    """
+    family = models.ForeignKey(Family, on_delete=models.CASCADE)
+    name = models.CharField(max_length=60)
+    # De quién es: sus gastos e ingresos van aquí por defecto. Vacío = cuenta común.
+    owner = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL)
+    balance_start = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    start_at = models.DateTimeField(auto_now_add=True)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name", "pk"]
+
+    def __str__(self):
+        return self.name
+
+
+def _default_account(family, user):
+    accounts = MoneyAccount.objects.filter(family=family, active=True)
+    return accounts.filter(owner=user).first() or accounts.filter(owner__isnull=True).first()
+
+
+@receiver(models.signals.pre_save, sender=Expense)
+@receiver(models.signals.pre_save, sender=Income)
+def assign_default_account(sender, instance, **kwargs):
+    """Al crear un movimiento, va a la cuenta de quien paga o cobra, o a la común."""
+    if not instance._state.adding or instance.account_id or not instance.month_id:
+        return
+    family = instance.month.family
+    if not family.accounts_enabled:
+        return
+    who = getattr(instance, "payer", None) or instance.user
+    instance.account = _default_account(family, who)
