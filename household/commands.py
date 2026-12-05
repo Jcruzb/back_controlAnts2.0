@@ -57,8 +57,12 @@ def spoken(when):
     return f"{days[local.weekday()]} {local:%d/%m/%Y %H:%M}"
 
 
-def natural_reminder(user, family, text):
-    """"mañana a las 9 sacar la basura", "cada martes tirar el vidrio"."""
+def create_task(user, family, text, reminder):
+    """Create a task from everyday text.
+
+    "mañana a las 9 sacar la basura", "cada martes tirar el vidrio", "montar la cama".
+    With `reminder` a date is required ("Recuérdame…"); "Tarea…" also accepts none.
+    """
     repeat = ""
     weekday = EVERY_WEEKDAY.search(text)
     if weekday:
@@ -73,18 +77,24 @@ def natural_reminder(user, family, text):
     except ValueError as exc:
         raise ValidationError(str(exc)) from None
     if not title:
-        raise ValidationError("Dime qué debo recordarte. Ejemplo: Recuérdame mañana a las 9 sacar la basura.")
-    if local is None:
-        if not repeat:
-            raise ValidationError("No he entendido cuándo. Ejemplo: Recuérdame mañana a las 9 sacar la basura.")
+        raise ValidationError("Dime qué hay que hacer. Ejemplo: mañana a las 9 sacar la basura.")
+    if local is None and repeat:
         local = local_now().replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=1)
-    when = to_aware(local)
-    if when <= timezone.now():
-        raise ValidationError("Esa hora ya ha pasado. Elige una fecha futura.")
+    if local is None and reminder:
+        raise ValidationError("No he entendido cuándo. Ejemplo: Recuérdame mañana a las 9 sacar la basura.")
+    when = to_aware(local) if local else None
+    if when and when <= timezone.now():
+        if reminder:
+            raise ValidationError("Esa hora ya ha pasado. Elige una fecha futura.")
+        when, repeat = None, ""  # "Tarea revisar la factura de hoy" es una tarea sin aviso.
+    if when is None:
+        title = " ".join(text.split())
     serializer = TaskSerializer(data={"title": title[:1].upper() + title[1:200], "assignee": user.pk,
                                       "remind_at": when, "repeat": repeat}, context={"family": family})
     serializer.is_valid(raise_exception=True)
     task = serializer.save(family=family)
+    if when is None:
+        return f"Tarea #{task.pk} asignada a ti: {task.title}"
     again = f" · se repite {REPEAT_LABELS[repeat]}" if repeat else ""
     return f"Aviso #{task.pk}: {task.title} · {spoken(when)}{again}"
 
@@ -197,12 +207,9 @@ def interpret(user, family, message):
                               .values_list("title", flat=True), "No hay títulos pendientes.")
     match = re.fullmatch(r"(?:recu[eé]rdame|av[ií]same|aviso|recordatorio|recordar)[:,]?\s+(.{1,240})", text, re.I | re.S)
     if match:
-        return natural_reminder(user, family, match[1])
+        return create_task(user, family, match[1], reminder=True)
     if command.startswith("tarea "):
-        serializer = TaskSerializer(data={"title": text[6:], "assignee": user.pk}, context={"family": family})
-        serializer.is_valid(raise_exception=True)
-        task = serializer.save(family=family)
-        return f"Tarea #{task.pk} asignada a ti: {task.title}"
+        return create_task(user, family, text[6:], reminder=False)
     match = re.fullmatch(r"(?:he comprado|compr[eé])[:,]?\s+(.{1,400})", text, re.I | re.S)
     if match:
         items = split_items(match[1], products.values_list("name", flat=True))
