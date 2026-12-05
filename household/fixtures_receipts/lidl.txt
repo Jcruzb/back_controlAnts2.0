@@ -1,0 +1,67 @@
+Copia
+LIDL SUPERMERCADOS S.A.U
+Ctra. Loeches, 49
+28850Torrejón de Ardoz
+NIF A00000000
+                                      EUR
+YOGUR FRUTAS TR 500G                1,19 A
+YOGUR FRUTAS TR 500G                1,19 A
+COLACAO                             6,99 B
+COPOS AVENA GRUESOS                 0,79 B
+MERMELADA DE FRESA                  1,89 B
+PHILADELPHIA QUE UNT                3,59 A
+CUÑA SEMICURADO                     2,85 A
+AZÚCAR MORENO                       1,79 B
+PICOS CAMPEROS        0,75x   2     1,50 A
+TOMATE RAMA                         0,95 A
+  0,478 kg x 1,99  EUR/kg
+     Desc.                         -0,33
+PERA CONFERE. GRANEL                1,39 A
+  0,590 kg x 2,35  EUR/kg
+     Desc.                         -0,04
+BEBIDA AVENA BARISTA  1,15x   2     2,30 B
+BRÓCOLI                             1,15 A
+     Desc.                         -0,06
+PATATA GRANEL                       0,76 A
+  0,452 kg x 1,69  EUR/kg
+     Desc.                         -0,01
+SERVILLETAS 1 CAPA                  1,15 C
+     Desc.                         -0,06
+BOLITAS CHOCO LECHE                 2,49 B
+ANACARDO GARRAPIÑADO                2,99 B
+PEPINO ALMERÍA UD.                  0,75 A
+     Desc.                         -0,10
+BAYETA MICROF GRANDE                1,55 C
+CALABACÍN ECOLÓGICO                 1,49 A
+FUET EXTRA                          3,45 B
+LONCHAS MOZZARELLA                  1,69 A
+ARÁNDANOS/MIX ARÁN P                1,99 B
+PIMIENTA NEGRA MOL.                 0,75 B
+FRESAS CONGELADAS                   4,75 A
+PAN DE LECHE                        1,45 B
+MINI ÁRBOL NAVI                     3,99 B
+H&S CHAMPÚ ANTICASPA                3,89 C
+DIGESTIVE AVENA                     2,35 B
+SOBRES PERFUMADOS AR  0,99x   3     2,97 C
+MUESLI CRU FRUTA SEC                2,39 B
+AMBIENT FRUTOS SILVE  1,99x   2     3,98 C
+SIN LACTOSA SEMIDESN                5,64 A
+------------------------------------------
+TOTAL                              77,44
+ENTREGA                            77,44
+------------------------------------------
+000000000                       00000000
+A0000000000000                        00
+VENTA Visa DEBIT
+000000XXXXXX0000                  000000
+05/12/2026                      16:59:47
+IMP.: 77,44 EUR
+        RECIBO PARA EL CLIENTE
+IVA%       IVA    +    P N    =    PVP
+A  4%      1,09       27,26       28,35
+B 10%      3,24       32,37       35,61
+C 21%      2,34       11,14       13,48
+Suma       6,67       70,77       77,44
+¦     Desc. total en compra            ¦
+¦          0,60EUR                     ¦
+0597  351592/01        05.12.26  16:57

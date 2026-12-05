@@ -84,6 +84,8 @@ class CheckoutChatTests(APITestCase):
 
     def test_ocr_and_photo_never_save_automatically(self):
         self.assertEqual(receipt_fields("Tienda\nSubtotal 1,20\nTotal 32,40 EUR\nTOTAL IVA 2,40"), ("Tienda","32,40"))
+        # Con «Añadir gasto» abierto la foto solo aporta comercio e importe; sin él, se lee el ticket entero.
+        self.send("Añadir gasto")
         with patch("household.telegram_checkout.read_photo",return_value=("Tienda","32,40")):
             self.send("",photo=[{"file_id":"fixture"}])
         self.tap("Categoría")

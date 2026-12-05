@@ -26,6 +26,10 @@ class Product(FamilyRecord):
     min_stock = models.PositiveIntegerField(default=0)
     expires_on = models.DateField(null=True, blank=True)
     aisle = models.CharField(max_length=40, blank=True)
+    # Último precio por unidad visto en un ticket, y dónde y cuándo.
+    last_price = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    last_store = models.CharField(max_length=40, blank=True)
+    last_bought = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["name", "pk"]
@@ -39,9 +43,35 @@ class Purchase(FamilyRecord):
     request_data = models.JSONField()
     expense = models.OneToOneField("core.Expense", null=True, on_delete=models.SET_NULL)
     created = models.DateTimeField(auto_now_add=True)
+    # Tienda, fecha y total del ticket: avisa si se envía dos veces la misma compra.
+    fingerprint = models.CharField(max_length=80, blank=True, db_index=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["family", "key"], name="household_purchase_key")]
+
+
+class ReceiptAlias(FamilyRecord):
+    """Lo aprendido de un ticket: «LECHE SEMI SIN 1L» en Carrefour es el producto Leche.
+
+    Sin producto significa «esta línea no va al inventario» (bolsas, regalos…).
+    """
+    store = models.CharField(max_length=40)
+    text = models.CharField(max_length=120)
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["family", "store", "text"], name="household_receipt_alias")]
+
+
+class ReceiptScan(FamilyRecord):
+    """Datos leídos de un ticket, a la espera de confirmación. El archivo no se guarda."""
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64, db_index=True)
+    source = models.CharField(max_length=8)  # rules, ocr o ai
+    data = models.JSONField()
+    key = models.UUIDField()
+    created = models.DateTimeField(auto_now_add=True)
+    purchase = models.ForeignKey(Purchase, null=True, blank=True, on_delete=models.SET_NULL)
 
 
 class Task(FamilyRecord):

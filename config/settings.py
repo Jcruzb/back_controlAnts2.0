@@ -222,6 +222,10 @@ OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").stri
 TELEGRAM_VOICE_MODEL = os.getenv("TELEGRAM_VOICE_MODEL", "gpt-4o-mini-transcribe").strip()
 DEFAULT_CURRENCY = os.getenv("DEFAULT_CURRENCY", "EUR").strip().upper()
 
+# Tickets de compra: la IA solo se usa cuando la lectura local no cuadra con el total.
+# Por defecto usa OPENAI_MODEL; conviene un modelo pequeño con visión. Vacío = nunca IA.
+RECEIPT_AI_MODEL = os.getenv("RECEIPT_AI_MODEL", OPENAI_MODEL).strip()
+RECEIPT_AI_MONTHLY_LIMIT = int(os.getenv("RECEIPT_AI_MONTHLY_LIMIT", "60"))
 HOUSEHOLD_TIME_ZONE = os.getenv("HOUSEHOLD_TIME_ZONE", "Europe/Madrid")
 
 USE_I18N = True

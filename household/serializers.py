@@ -13,8 +13,8 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = ["id", "name", "unit", "location", "stock", "wanted", "version",
-                  "min_stock", "expires_on", "aisle"]
-        read_only_fields = ["version"]
+                  "min_stock", "expires_on", "aisle", "last_price", "last_store", "last_bought"]
+        read_only_fields = ["version", "last_price", "last_store", "last_bought"]
 
 
 class TaskSerializer(serializers.ModelSerializer):

@@ -50,3 +50,17 @@ Para una compra, cada línea lleva `product`, `quantity` y `version`. Una clave 
 Las compras se aplican en `household/shopping.py`, los traslados en `household/tasks.py` y las órdenes en `household/commands.py`. El adaptador Telegram llama a las mismas operaciones. El contrato financiero del asistente sigue en `core/assistant`. Los datos personales de enlace y el token del bot pertenecen al backend.
 
 Ejecuta `python manage.py test` con PostgreSQL y `python manage.py makemigrations --check --dry-run`. Los casos de Hogar cubren familias distintas, meses cerrados, concurrencia real, fallos parciales, reintentos, descongelación y Telegram con transporte simulado.
+
+## Tickets de compra
+
+Una foto o un PDF del ticket pasa la compra al inventario, la quita de la lista y guarda el gasto. El archivo no se guarda: solo los datos leídos (`ReceiptScan`).
+
+- **Entrada**: Telegram (foto o documento; mejor como archivo o PDF, porque Telegram comprime las fotos) o la web (`POST /api/household/receipts/`, campo `file`).
+- **Lectura, de barato a caro** (`receipt_read.py`): PDF con texto → reglas de `receipt_parse.py`; foto o PDF escaneado → OCR local con `tesseract` y las mismas reglas; solo si las líneas **no suman el total impreso** se llama a la IA (texto si venía de un PDF, imagen reducida y en grises si era una foto). Esa suma de control es la que permite fiarse de una lectura sin IA.
+- **Coste**: `RECEIPT_AI_MODEL` (por defecto `OPENAI_MODEL`; vacío = nunca IA) y `RECEIPT_AI_MONTHLY_LIMIT` (tickets con IA por familia y mes, 60 por defecto). El mismo archivo no se lee dos veces (huella SHA-256).
+- **Aprendizaje** (`ReceiptAlias`): al confirmar se guarda «texto del ticket + tienda → producto» (o «no inventariar»). El siguiente ticket llega ya emparejado, y un texto casi idéntico (una letra mal leída) se reconoce igual. El emparejado nunca usa IA.
+- **Confirmación** (`receipts.confirm`, una sola transacción): crea los productos nuevos, sube stock y baja la lista con `checkout`, crea un gasto por ticket (descripción = tienda), guarda último precio/tienda/fecha en cada producto y la huella tienda+fecha+total para avisar de tickets repetidos. Repetir la confirmación no duplica nada.
+- **Categoría**: nunca se adivina por nombre; se propone la del último gasto con esa misma tienda y, si no hay, se pregunta.
+- **API**: `GET receipts/` (pendientes de 3 días), `GET|DELETE receipts/<id>/`, `POST receipts/<id>/confirm/`. En Telegram: «Guardar ticket N [en Categoría]», «Solo gasto ticket N», «Descartar ticket N».
+- **Dependencias**: `pypdf`, `Pillow` y el binario `tesseract` con el idioma `spa` en el servidor.
+- **Tiendas probadas**: Carrefour (PDF) y Lidl. Los ejemplos anonimizados están en `household/fixtures_receipts/` y se prueban sin base de datos con `python -m unittest household.test_receipt_parse`.

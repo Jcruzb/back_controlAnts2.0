@@ -13,7 +13,8 @@ def keyboard(*rows):
 
 HOME = keyboard(["Compra y despensa", "Tareas y avisos"], ["Gastos", "Películas y series"], ["Guardados"])
 SECTIONS = {
-    "Compra y despensa": keyboard(["Empezar compra", "Retomar borrador"], ["Añadir producto", "Registrar compra"], ["Lista", "Inventario"], ["Menú"]),
+    "Compra y despensa": keyboard(["Empezar compra", "Retomar borrador"], ["Añadir producto", "Registrar compra"],
+                                 ["Enviar ticket"], ["Lista", "Inventario"], ["Menú"]),
     "Tareas y avisos": keyboard(["Nueva tarea", "Crear aviso"], ["Mis tareas", "Tareas"],
                                ["Asignar tarea", "Completar tarea"], ["Menú"]),
     "Películas y series": keyboard(["Añadir película", "Añadir serie"], ["Ocio", "Menú"]),
@@ -70,12 +71,18 @@ def menu_reply(account, message, bot=None):
     text = message.get("text", "").strip()
     if text.casefold() in {"/menu", "/menú", "menú", "menu", "/start", "/cancelar"}:
         return "¿Qué quieres hacer?", HOME
+    ticket = receipt_reply(account, message, text, bot)
+    if ticket is not None:
+        return ticket
     from .saved import telegram_saved
     saved = telegram_saved(account, message)
     if saved is not None:
         return saved
     if text in SECTIONS:
         return text + " · Elige una opción.", SECTIONS[text]
+    if text == "Enviar ticket":
+        return ("Envíame la foto o el PDF del ticket. Leo los productos, los paso al inventario, "
+                "los quito de la lista y preparo el gasto. Antes de guardar te enseño el resumen."), HOME
     if text == "Gastos":
         return "¿Qué quieres hacer con tus gastos?", keyboard(["Añadir gasto", "Ver gastos"], ["Retomar borrador", "Menú"])
     if text == "Ver gastos":
@@ -115,6 +122,20 @@ def menu_reply(account, message, bot=None):
         if confirmation:
             return reply, keyboard([confirmation[1]], ["Menú"])
     return reply, HOME
+
+
+def receipt_reply(account, message, text, bot):
+    """Foto o PDF de un ticket: inventario, lista y gasto de una vez (ver receipts.py)."""
+    from .models import TelegramBasket
+    from .receipts import ORDER, telegram_reply
+    if message.get("photo") or message.get("document"):
+        basket = TelegramBasket.objects.filter(account=account).first()
+        if message.get("photo") and basket and basket.contents.get("stage") == "cost":
+            return None  # «Añadir gasto» está esperando la foto solo para leer el total
+        return telegram_reply(account, message, bot)
+    if ORDER.fullmatch(" ".join(text.split())):
+        return telegram_reply(account, message, bot)
+    return None
 
 
 def voice_reply(account, message, bot):

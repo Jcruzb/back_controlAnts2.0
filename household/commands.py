@@ -25,7 +25,8 @@ HELP = ("Lista · Inventario · Mis tareas · Ocio\n"
         "Apunta leche, 2 pan y huevos · Quita leche · Compré leche y pan\n"
         "Recuérdame mañana a las 9 sacar la basura · Recuérdame cada martes tirar el vidrio\n"
         "Tarea montar la cama · Ver serie Severance\n"
-        "Asignar 12 a usuario · Hecha 12 · Posponer 12 (una hora) · Posponer 12 mañana")
+        "Asignar 12 a usuario · Hecha 12 · Posponer 12 (una hora) · Posponer 12 mañana\n"
+        "Envía la foto o el PDF de un ticket para pasarlo al inventario y a gastos")
 
 REPEAT_WORDS = (
     (re.compile(r"\b(?:cada\s+d[ií]a|todos\s+los\s+d[ií]as|a\s+diario)\b", re.I), "daily"),
