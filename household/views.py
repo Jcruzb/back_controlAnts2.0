@@ -15,6 +15,7 @@ from .assignments import queue_assignment
 from .commands import interpret
 from .models import PreviousTelegramLink, TelegramBasket, Product, Task, TelegramAccount, WatchItem
 from .prices import summary as price_summary
+from .rhythm import due_products
 from .serializers import CheckoutSerializer, ProductSerializer, TaskSerializer, WatchSerializer
 from .tasks import schedule_next, transfer_if_completed
 from .shopping import Conflict, checkout, lock_family
@@ -62,6 +63,7 @@ class Products(HouseholdCollection):
         context = super().get_serializer_context()
         if self.action == "list":
             context["prices"] = price_summary(context["family"])
+            context["rhythm"] = due_products(context["family"])
         return context
 
     def save_product(self, serializer, **extra):

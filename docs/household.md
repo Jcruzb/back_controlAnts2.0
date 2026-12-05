@@ -74,3 +74,9 @@ Una foto o un PDF del ticket pasa la compra al inventario, la quita de la lista 
 ## Categoría propuesta
 
 - `GET /api/expenses/suggest-category/?description=` devuelve `{category}`: la del último gasto de la familia con esa misma descripción (sin distinguir mayúsculas), o `null`. Nunca se adivina por el nombre.
+
+## Tendencia de compras, sugerencias y avisos
+
+- **Ritmo.** `household/rhythm_rules.py` calcula cada cuántos días se compra un producto con la mediana de los intervalos entre sus tickets (mínimo 3 compras en días distintos). `GET products/` añade `rhythm` (`{every, since}`) a los que ya toca reponer o comprobar.
+- **En la app.** Compra muestra un bloque «Sugeridos» plegado: si no queda en casa, «Añadir»; si queda stock, pregunta «¿Queda?» (Queda → `PATCH products/<id>/ {checked_on}`, que aplaza la pregunta un tercio del ritmo; Se acabó → stock 0 y a la lista). Nunca cambia nada sin un toque.
+- **Avisos por Telegram** (`household/digests.py`, desde el trabajador, cada 15 minutos): uno al llegar al 80 % del presupuesto del periodo y otro al 100 %; y un resumen los domingos desde las 10:00 con lo gastado y los productos que toca reponer, con botones «Apuntar X». `Notice` garantiza que cada aviso sale una vez por cuenta.

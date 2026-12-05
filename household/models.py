@@ -30,6 +30,8 @@ class Product(FamilyRecord):
     last_price = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     last_store = models.CharField(max_length=40, blank=True)
     last_bought = models.DateField(null=True, blank=True)
+    # Última vez que alguien confirmó que aún queda: aplaza la pregunta de despensa.
+    checked_on = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ["name", "pk"]
@@ -63,6 +65,17 @@ class PriceRecord(FamilyRecord):
     class Meta:
         ordering = ["-day", "-pk"]
         indexes = [models.Index(fields=["family", "product", "-day"], name="household_price_recent")]
+
+
+class Notice(FamilyRecord):
+    """Aviso ya enviado, para no repetirlo (resumen semanal, umbral de presupuesto…)."""
+    account = models.ForeignKey("TelegramAccount", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=20)
+    key = models.CharField(max_length=40)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["account", "kind", "key"], name="household_notice_once")]
 
 
 class ReceiptAlias(FamilyRecord):

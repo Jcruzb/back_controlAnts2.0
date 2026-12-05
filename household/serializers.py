@@ -12,13 +12,19 @@ class ProductSerializer(serializers.ModelSerializer):
     # Último precio por tienda y cambio apreciable (%), de household.prices.summary.
     prices = serializers.SerializerMethodField()
 
+    # {"every", "since"} si por la tendencia de compras ya toca reponerlo o comprobarlo.
+    rhythm = serializers.SerializerMethodField()
+
     def get_prices(self, obj):
         return self.context.get("prices", {}).get(obj.pk)
+
+    def get_rhythm(self, obj):
+        return self.context.get("rhythm", {}).get(obj.pk)
 
     class Meta:
         model = Product
         fields = ["id", "name", "unit", "location", "stock", "wanted", "version",
-                  "min_stock", "expires_on", "aisle", "last_price", "last_store", "last_bought", "prices"]
+                  "min_stock", "expires_on", "aisle", "last_price", "last_store", "last_bought", "prices", "rhythm", "checked_on"]
         read_only_fields = ["version", "last_price", "last_store", "last_bought"]
 
 
