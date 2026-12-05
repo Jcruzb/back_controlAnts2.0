@@ -17,6 +17,8 @@ from core.services.planned_payment_service import get_planned_payment_month_stat
 
 class ExpenseSerializer(serializers.ModelSerializer):
     financing = serializers.SerializerMethodField()
+    # Etiqueta AAAA-MM del periodo al que cuenta: puede no coincidir con el mes de la fecha.
+    period = serializers.SerializerMethodField()
     recurring_payment_month = serializers.SerializerMethodField()
     planned_payment_month = serializers.SerializerMethodField()
     category = serializers.PrimaryKeyRelatedField(queryset=Category.objects.none())
@@ -68,6 +70,7 @@ class ExpenseSerializer(serializers.ModelSerializer):
             "payer_detail",
             "date",
             "month",
+            "period",
             "planned_expense",
             "planned_expense_plan",
             "recurring_payment",
@@ -119,6 +122,9 @@ class ExpenseSerializer(serializers.ModelSerializer):
         purchase = payment.installment.purchase
         return {"purchase_id": purchase.pk, "credit_account": purchase.credit_account_id,
                 "is_initial_payment": payment.installment.number == 0}
+
+    def get_period(self, obj):
+        return f"{obj.month.year}-{obj.month.month:02d}"
 
     def get_recurring_payment_month(self, obj):
         if obj.recurring_payment_id is None:

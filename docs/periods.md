@@ -31,6 +31,7 @@ del 1 sin cambiar los contratos `?year=&month=`.
 - `PATCH /api/period/` (admin) `{mode, payday_hint?}`. Al pasar a `payday` rige desde el periodo siguiente al mes natural en curso.
 - `GET /api/budget/` añade `period_window` con la misma forma que `current`.
 - `POST /api/income-plans/<id>/confirm/` acepta `date` opcional (fecha real del cobro).
+- Cada gasto de `/api/expenses/` lleva `period` (`AAAA-MM`), la etiqueta del periodo al que cuenta.
 - `IncomePlan.opens_period` se lee y escribe en `/api/income-plans/`.
 
 ## Límites conocidos
