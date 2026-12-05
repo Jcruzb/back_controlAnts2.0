@@ -218,6 +218,8 @@ ASSISTANT_BUDGET_NEAR_LIMIT_PERCENT = os.getenv(
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "").strip()
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip()
+# Telegram voice notes. Leave empty to switch them off; needs OPENAI_API_KEY.
+TELEGRAM_VOICE_MODEL = os.getenv("TELEGRAM_VOICE_MODEL", "gpt-4o-mini-transcribe").strip()
 DEFAULT_CURRENCY = os.getenv("DEFAULT_CURRENCY", "EUR").strip().upper()
 
 HOUSEHOLD_TIME_ZONE = os.getenv("HOUSEHOLD_TIME_ZONE", "Europe/Madrid")

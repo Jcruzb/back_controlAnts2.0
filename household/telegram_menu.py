@@ -25,12 +25,16 @@ PROMPTS = {
     "Crear aviso": ("¿Cuándo y qué debo recordarte? Escribe DD/MM/AAAA HH:MM y el recordatorio.", "Aviso"),
     "Asignar tarea": ("Indica el número de tarea y el usuario. Ejemplo: 12 a blanca.", "Asignar"),
     "Completar tarea": ("¿Qué número de tarea has terminado?", "Hecha"),
-    "Añadir producto": ("¿Qué cantidad y producto necesitas? Por ejemplo, 2 leche.", "Apunta"),
+    "Añadir producto": ("¿Qué necesitas? Puedes poner varios, con o sin cantidad: leche, 2 pan y huevos. "
+                        "También puedes mandarlo como nota de voz.", "Apunta"),
     "Registrar compra": ("¿Qué cantidad y producto has comprado? Por ejemplo, 2 leche.", "Compré"),
     "Añadir película": ("¿Qué película quieres guardar?", "Ver película"),
     "Añadir serie": ("¿Qué serie quieres guardar?", "Ver serie"),
 }
 PREFIXES = {prompt: prefix for prompt, prefix in PROMPTS.values()}
+# Earlier prompt texts, so replies to messages sent before an update still work.
+PREFIXES["¿Qué cantidad y producto necesitas? Por ejemplo, 2 leche."] = "Apunta"
+MAX_TEXT = 500
 
 
 def assignment_tasks(account, before=None):
@@ -58,6 +62,8 @@ def assignment_members(account, task_id):
 
 
 def menu_reply(account, message, bot=None):
+    if message.get("voice"):
+        return voice_reply(account, message, bot)
     text = message.get("text", "").strip()
     if text.casefold() in {"/menu", "/menú", "menú", "menu", "/start", "/cancelar"}:
         return "¿Qué quieres hacer?", HOME
@@ -91,14 +97,14 @@ def menu_reply(account, message, bot=None):
     parent = message.get("reply_to_message") or {}
     prefix = PREFIXES.get(parent.get("text")) if parent.get("from", {}).get("is_bot") else None
     if prefix and not text.startswith("/"):
-        if not text or len(prefix) + 1 + len(text) > 250:
+        if not text or len(prefix) + 1 + len(text) > MAX_TEXT:
             return parent["text"], {"force_reply": True}
         text = f"{prefix} {text}"
     if not prefix:
         checkout_reply = dispatch(account, message, bot=bot)
         if checkout_reply:
             return checkout_reply
-    reply = interpret(account.user, account.family, text[:250])
+    reply = interpret(account.user, account.family, text[:MAX_TEXT])
     if prefix and reply == HELP:
         return parent["text"], {"force_reply": True}
     if text.casefold().startswith(("compré ", "compre ")):
@@ -106,3 +112,18 @@ def menu_reply(account, message, bot=None):
         if confirmation:
             return reply, keyboard([confirmation[1]], ["Menú"])
     return reply, HOME
+
+
+def voice_reply(account, message, bot):
+    """Transcribe a voice note and handle it exactly like the same text typed."""
+    from .voice import transcribe
+    heard = transcribe(bot, message["voice"])
+    parent = message.get("reply_to_message") or {}
+    replying = parent.get("from", {}).get("is_bot") and parent.get("text") in PREFIXES
+    reply, markup = menu_reply(account, {**{k: v for k, v in message.items() if k != "voice"}, "text": heard}, bot)
+    if reply == HELP and not replying:
+        reply = "No sé qué hacer con eso. Prueba, por ejemplo: «Apunta leche, pan y huevos»."
+    if isinstance(markup, dict) and markup.get("force_reply"):
+        # The bot reads the prompt back from reply_to_message: keep it unchanged.
+        return reply, markup
+    return f"🎙️ «{heard}»\n{reply}", markup

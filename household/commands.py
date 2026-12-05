@@ -16,13 +16,53 @@ from .assignments import queue_assignment
 from .models import Product, Task, WatchItem
 from .serializers import TaskSerializer, WatchSerializer
 from .shopping import lock_family
+from .shopping_list import MAX_ITEMS, split_items
 from .tasks import transfer_if_completed
 
 
 HELP = ("Lista · Inventario · Mis tareas · Ocio\n"
-        "Apunta 2 leche · Tarea montar la cama · Ver serie Severance\n"
+        "Apunta leche, 2 pan y huevos · Tarea montar la cama · Ver serie Severance\n"
         "Aviso DD/MM/AAAA HH:MM Descongelar la cena\n"
         "Compré 4 leche · Asignar 12 a usuario · Hecha 12 · Posponer 12 (una hora)")
+
+
+def add_to_list(family, products, text):
+    """Add one or several products to the shopping list.
+
+    "Apunta leche" puts it on the list without asking for an amount: it ensures
+    at least one is wanted and never inflates an item already on the list.
+    "Apunta 2 leche" keeps the previous behaviour and adds two.
+    """
+    lock_family(family)
+    items = split_items(text, products.values_list("name", flat=True))
+    if not items:
+        raise ValidationError("Dime qué quieres apuntar. Ejemplo: leche, 2 pan y huevos.")
+    if len(items) > MAX_ITEMS:
+        raise ValidationError(f"Apunta como máximo {MAX_ITEMS} productos a la vez.")
+    added, skipped = [], []
+    for quantity, name in items:
+        matches = list(products.filter(name__iexact=name)[:2])
+        if len(matches) > 1:
+            skipped.append(f"{name} (está en varias ubicaciones; elígelo en Hogar)")
+            continue
+        product = matches[0] if matches else Product(family=family, name=name[:1].upper() + name[1:])
+        wanted = product.wanted + quantity if quantity else max(product.wanted, 1)
+        if wanted > 1000000:
+            skipped.append(f"{name} (cantidad fuera de rango)")
+            continue
+        if wanted != product.wanted or not product.pk:
+            product.wanted = wanted
+            product.version += 1
+            product.save()
+        added.append(f"{product.name} · {product.wanted} {product.unit}")
+    if not added:
+        raise ValidationError("No he apuntado nada: " + "; ".join(skipped))
+    if len(added) == 1 and not skipped:
+        return f"En la lista: {added[0]}"
+    reply = "En la lista:\n" + "\n".join("· " + line for line in added)
+    if skipped:
+        reply += "\nSin apuntar: " + "; ".join(skipped)
+    return reply
 
 
 def lines_or_empty(rows, empty):
@@ -132,19 +172,9 @@ def interpret(user, family, message):
         serializer = WatchSerializer(data={"kind": kind, "title": match[2]})
         serializer.is_valid(raise_exception=True)
         return f"Guardado: {serializer.save(family=family).title}"
-    match = re.fullmatch(r"apunta ([1-9]\d{0,5}) (.{1,100})", text, re.I)
+    match = re.fullmatch(r"apunta[:,]?\s+(.{1,500})", text, re.I | re.S)
     if match:
-        lock_family(family)
-        matches = products.filter(name__iexact=match[2])
-        if matches.count() > 1:
-            raise ValidationError("Hay varias ubicaciones. Elige el producto desde Hogar.")
-        product = matches.first() or Product(family=family, name=match[2])
-        product.wanted += int(match[1])
-        if product.wanted > 1000000:
-            raise ValidationError("Cantidad fuera de rango.")
-        product.version += 1
-        product.save()
-        return f"En la lista: {product.name} · {product.wanted} {product.unit}"
+        return add_to_list(family, products, match[1])
     match = re.fullmatch(r"(hecha|posponer) #?(\d{1,18})", command)
     if match:
         lock_family(family)
