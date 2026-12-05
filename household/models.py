@@ -50,6 +50,21 @@ class Purchase(FamilyRecord):
         constraints = [models.UniqueConstraint(fields=["family", "key"], name="household_purchase_key")]
 
 
+class PriceRecord(FamilyRecord):
+    """Precio visto en un ticket. Con ellos se compara entre tiendas y se detectan subidas."""
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="prices")
+    store = models.CharField(max_length=40)
+    day = models.DateField()
+    price = models.DecimalField(max_digits=8, decimal_places=2)
+    per_kilo = models.BooleanField(default=False)  # precio por kilo en lugar de por unidad
+    kilos = models.DecimalField(max_digits=7, decimal_places=3, null=True, blank=True)
+    purchase = models.ForeignKey(Purchase, null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-day", "-pk"]
+        indexes = [models.Index(fields=["family", "product", "-day"], name="household_price_recent")]
+
+
 class ReceiptAlias(FamilyRecord):
     """Lo aprendido de un ticket: «LECHE SEMI SIN 1L» en Carrefour es el producto Leche.
 

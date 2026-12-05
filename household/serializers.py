@@ -9,11 +9,16 @@ class ProductSerializer(serializers.ModelSerializer):
     stock = serializers.IntegerField(min_value=0, max_value=1000000, required=False)
     wanted = serializers.IntegerField(min_value=0, max_value=1000000, required=False)
     min_stock = serializers.IntegerField(min_value=0, max_value=1000000, required=False)
+    # Último precio por tienda y cambio apreciable (%), de household.prices.summary.
+    prices = serializers.SerializerMethodField()
+
+    def get_prices(self, obj):
+        return self.context.get("prices", {}).get(obj.pk)
 
     class Meta:
         model = Product
         fields = ["id", "name", "unit", "location", "stock", "wanted", "version",
-                  "min_stock", "expires_on", "aisle", "last_price", "last_store", "last_bought"]
+                  "min_stock", "expires_on", "aisle", "last_price", "last_store", "last_bought", "prices"]
         read_only_fields = ["version", "last_price", "last_store", "last_bought"]
 
 

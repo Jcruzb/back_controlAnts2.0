@@ -29,6 +29,11 @@ class ParseTests(unittest.TestCase):
         found = ticket("carrefour_b.txt")
         self.assertEqual((found["total"], found["adjust"], found["ok"], len(found["lines"])), (7622, -2109, True, 16))
 
+    def test_weight_lines_keep_kilos_and_price_per_kilo(self):
+        weighed = [line for line in ticket("lidl.txt")["lines"] if "kg" in line]
+        self.assertEqual(len(weighed), 3)
+        self.assertEqual((weighed[0]["kg"], weighed[0]["per_kg"]), (0.478, 199))
+
     def test_lidl_with_weights_discounts_and_units(self):
         found = ticket("lidl.txt")
         self.assertEqual((found["store"], found["date"], found["total"], found["ok"]), ("Lidl", "2026-12-05", 7744, True))

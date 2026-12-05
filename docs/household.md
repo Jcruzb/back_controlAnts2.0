@@ -64,3 +64,13 @@ Una foto o un PDF del ticket pasa la compra al inventario, la quita de la lista 
 - **API**: `GET receipts/` (pendientes de 3 días), `GET|DELETE receipts/<id>/`, `POST receipts/<id>/confirm/`. En Telegram el resumen lleva botones pegados al mensaje (`inline_keyboard`): una categoría por botón cuando no hay propuesta, o «Guardar» y «Solo el gasto» cuando la hay, y siempre «Descartar ticket». El trabajador recibe la pulsación como `callback_query` y la trata como la orden escrita: «Guardar ticket N [en Categoría | cat ID]», «Solo gasto ticket N», «Descartar ticket N». `callback_data` admite 64 bytes, por eso la categoría viaja por id.
 - **Dependencias**: `pypdf`, `Pillow` y el binario `tesseract` con el idioma `spa` en el servidor.
 - **Tiendas probadas**: Carrefour (PDF) y Lidl. Los ejemplos anonimizados están en `household/fixtures_receipts/` y se prueban sin base de datos con `python -m unittest household.test_receipt_parse`.
+
+## Historial de precios
+
+- Cada línea de ticket confirmada con producto e importe guarda un `PriceRecord` (producto, tienda, fecha, precio). En las líneas al peso («0,478 kg x 1,99 EUR/kg») el precio es por kilo (`per_kilo`) y se guardan los kilos; el stock sigue contando unidades enteras.
+- `GET products/` añade `prices` a cada producto (`household/prices.py`): `stores`, el último precio por tienda de los últimos 12 meses, del más barato al más caro (máximo 4), y `change`, el % de cambio entre las dos últimas compras en la misma tienda, solo si es de al menos un 5 %.
+- No hay pantalla propia: se ve en la fila del producto de Compra.
+
+## Categoría propuesta
+
+- `GET /api/expenses/suggest-category/?description=` devuelve `{category}`: la del último gasto de la familia con esa misma descripción (sin distinguir mayúsculas), o `null`. Nunca se adivina por el nombre.

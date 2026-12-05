@@ -21,7 +21,8 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
 from core.models import Category, Expense
-from .models import Product, Purchase, ReceiptAlias, ReceiptScan
+from .models import PriceRecord, Product, Purchase, ReceiptAlias, ReceiptScan
+from .prices import line_price
 from .receipt_parse import close_alias, euros, guess_product, normalize, suggested_name
 from .receipt_read import LIMIT, read
 from .shopping import checkout, lock_family
@@ -141,8 +142,9 @@ def confirm(user, family, record_id, choices):
                            or Product.objects.create(family=family, name=name, location=choice["location"]))
             quantity = choice.get("quantity") or line["quantity"]
             quantities[product.pk] = quantities.get(product.pk, 0) + quantity
-            if line["amount"] > 0:
-                prices[product.pk] = (Decimal(line["amount"]) / 100 / quantity).quantize(Decimal("0.01"))
+            seen = line_price(line, quantity)
+            if seen:
+                prices[product.pk] = seen
         ReceiptAlias.objects.update_or_create(family=family, store=store_key, text=key,
                                               defaults={"product": product})
     versions = dict(Product.objects.filter(family=family, pk__in=quantities).values_list("pk", "version"))
@@ -156,8 +158,10 @@ def confirm(user, family, record_id, choices):
     purchase, _ = checkout(user, family, payload)
     purchase.fingerprint = fingerprint(store, day.isoformat(), round(choices["total"] * 100))
     purchase.save(update_fields=["fingerprint"])
-    for pk, price in prices.items():
+    for pk, (price, per_kilo, kilos) in prices.items():
         Product.objects.filter(pk=pk, family=family).update(last_price=price, last_store=store, last_bought=day)
+        PriceRecord.objects.create(family=family, product_id=pk, store=store[:40], day=day, price=price,
+                                   per_kilo=per_kilo, kilos=kilos, purchase=purchase)
     record.purchase = purchase
     record.save(update_fields=["purchase"])
     return purchase, True

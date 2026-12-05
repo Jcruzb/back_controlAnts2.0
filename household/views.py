@@ -14,6 +14,7 @@ from core.models import Profile
 from .assignments import queue_assignment
 from .commands import interpret
 from .models import PreviousTelegramLink, TelegramBasket, Product, Task, TelegramAccount, WatchItem
+from .prices import summary as price_summary
 from .serializers import CheckoutSerializer, ProductSerializer, TaskSerializer, WatchSerializer
 from .tasks import schedule_next, transfer_if_completed
 from .shopping import Conflict, checkout, lock_family
@@ -56,6 +57,12 @@ class HouseholdCollection(mixins.ListModelMixin, mixins.CreateModelMixin,
 
 class Products(HouseholdCollection):
     serializer_class = ProductSerializer
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action == "list":
+            context["prices"] = price_summary(context["family"])
+        return context
 
     def save_product(self, serializer, **extra):
         family = family_for(self.request.user)

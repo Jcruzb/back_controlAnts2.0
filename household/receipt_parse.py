@@ -22,6 +22,8 @@ ITEM = re.compile(r"(?P<name>.*?\S)\s+(?:(?P<unit>\d{1,4}[.,]\d{2})\s*[xX]\s*(?P
 TOTAL = re.compile(r"TOTAL(?:\s+A\s+PAGAR)?\s*:?\s*(?:EUR|€)?\s*(" + AMOUNT + r")\s*(?:EUR|€)?", re.I)
 NOT_TOTAL = re.compile(r"SUBTOTAL|IVA|BASE|VENTAJAS|AHORRO|DESC", re.I)
 WEIGHT = re.compile(r"\bkg\b|EUR\s*/|€\s*/", re.I)
+# «0,478 kg x 1,99 EUR/kg»: peso y precio por kilo del producto de la línea anterior.
+KG = re.compile(r"(\d{1,3}[.,]\d{1,3})\s*kg\s*[xX]\s*(\d{1,4}[.,]\d{2})", re.I)
 DISCOUNT = re.compile(r"(?:DESC|DTO|DESCUENTO|PROMO|\dx\d)", re.I)
 # Códigos de promoción que Carrefour pega tras el nombre («2K43», «2381», «30%»).
 PROMO_CODE = re.compile(r"\s{2,}(?:[A-Z0-9]{4}|\d{1,2}%)$")
@@ -82,6 +84,10 @@ def parse(text, today=None):
         stripped = row.strip()
         if not stripped:
             continue
+        weight = KG.search(stripped)
+        if weight and lines:
+            lines[-1]["kg"] = float(weight[1].replace(",", "."))
+            lines[-1]["per_kg"] = cents(weight[2])
         match = TOTAL.search(stripped)
         if match and not NOT_TOTAL.search(stripped):
             if lines:

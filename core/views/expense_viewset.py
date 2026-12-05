@@ -84,6 +84,17 @@ class ExpenseViewSet(ModelViewSet):
         from core.services.expense_financing_conversion import convert_expense
         return convert_expense(self, request, pk)
 
+    @action(detail=False, methods=['get'], url_path='suggest-category')
+    def suggest_category(self, request):
+        """Categoría del último gasto con esa misma descripción, para no elegirla cada vez."""
+        profile = get_object_or_404(Profile, user=request.user)
+        description = ' '.join(request.query_params.get('description', '').split())
+        prior = None
+        if len(description) >= 2:
+            prior = (Expense.objects.filter(month__family=profile.family, description__iexact=description)
+                     .order_by('-date', '-pk').values_list('category_id', flat=True).first())
+        return Response({'category': prior})
+
     def perform_create(self, serializer):
         create_expense(self.request.user, serializer)
 
