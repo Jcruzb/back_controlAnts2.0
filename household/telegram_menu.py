@@ -22,18 +22,21 @@ SECTIONS = {
 # operation is shared between users or lost when the worker restarts.
 PROMPTS = {
     "Nueva tarea": ("¿Qué tarea quieres añadir?", "Tarea"),
-    "Crear aviso": ("¿Cuándo y qué debo recordarte? Escribe DD/MM/AAAA HH:MM y el recordatorio.", "Aviso"),
+    "Crear aviso": ("¿Cuándo y qué debo recordarte? Por ejemplo: mañana a las 9 sacar la basura, "
+                    "o cada martes tirar el vidrio.", "Aviso"),
     "Asignar tarea": ("Indica el número de tarea y el usuario. Ejemplo: 12 a blanca.", "Asignar"),
     "Completar tarea": ("¿Qué número de tarea has terminado?", "Hecha"),
     "Añadir producto": ("¿Qué necesitas? Puedes poner varios, con o sin cantidad: leche, 2 pan y huevos. "
                         "También puedes mandarlo como nota de voz.", "Apunta"),
-    "Registrar compra": ("¿Qué cantidad y producto has comprado? Por ejemplo, 2 leche.", "Compré"),
+    "Registrar compra": ("¿Qué has comprado? Puedes poner varios, con o sin cantidad: leche, 2 pan y huevos.", "Compré"),
     "Añadir película": ("¿Qué película quieres guardar?", "Ver película"),
     "Añadir serie": ("¿Qué serie quieres guardar?", "Ver serie"),
 }
 PREFIXES = {prompt: prefix for prompt, prefix in PROMPTS.values()}
 # Earlier prompt texts, so replies to messages sent before an update still work.
 PREFIXES["¿Qué cantidad y producto necesitas? Por ejemplo, 2 leche."] = "Apunta"
+PREFIXES["¿Qué cantidad y producto has comprado? Por ejemplo, 2 leche."] = "Compré"
+PREFIXES["¿Cuándo y qué debo recordarte? Escribe DD/MM/AAAA HH:MM y el recordatorio."] = "Aviso"
 MAX_TEXT = 500
 
 
@@ -107,7 +110,7 @@ def menu_reply(account, message, bot=None):
     reply = interpret(account.user, account.family, text[:MAX_TEXT])
     if prefix and reply == HELP:
         return parent["text"], {"force_reply": True}
-    if text.casefold().startswith(("compré ", "compre ")):
+    if text.casefold().startswith(("compré ", "compre ", "he comprado ")):
         confirmation = re.search(r"Para aceptar: (Confirmar compra [0-9]+)$", reply)
         if confirmation:
             return reply, keyboard([confirmation[1]], ["Menú"])

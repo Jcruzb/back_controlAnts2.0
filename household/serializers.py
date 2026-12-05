@@ -8,17 +8,20 @@ from .models import Product, Task, WatchItem
 class ProductSerializer(serializers.ModelSerializer):
     stock = serializers.IntegerField(min_value=0, max_value=1000000, required=False)
     wanted = serializers.IntegerField(min_value=0, max_value=1000000, required=False)
+    min_stock = serializers.IntegerField(min_value=0, max_value=1000000, required=False)
 
     class Meta:
         model = Product
-        fields = ["id", "name", "unit", "location", "stock", "wanted", "version"]
+        fields = ["id", "name", "unit", "location", "stock", "wanted", "version",
+                  "min_stock", "expires_on", "aisle"]
         read_only_fields = ["version"]
 
 
 class TaskSerializer(serializers.ModelSerializer):
     class Meta:
         model = Task
-        fields = ["id", "title", "assignee", "state", "remind_at", "frozen_product", "portions", "transferred_at", "accepted_at"]
+        fields = ["id", "title", "notes", "repeat", "assignee", "state", "remind_at", "frozen_product",
+                  "portions", "transferred_at", "accepted_at"]
         read_only_fields = ["transferred_at", "accepted_at"]
 
     def __init__(self, *args, **kwargs):
@@ -40,6 +43,10 @@ class TaskSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Selecciona el alimento para descongelar.")
             if product and attrs.get("state") == Task.State.DONE:
                 raise serializers.ValidationError("Crea el aviso pendiente antes de confirmar el traslado.")
+            if product and attrs.get("repeat"):
+                raise serializers.ValidationError("Un aviso de descongelación no se puede repetir.")
+        elif attrs.get("repeat") and self.instance.frozen_product_id:
+            raise serializers.ValidationError("Un aviso de descongelación no se puede repetir.")
         return attrs
 
 

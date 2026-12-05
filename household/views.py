@@ -15,7 +15,7 @@ from .assignments import queue_assignment
 from .commands import interpret
 from .models import PreviousTelegramLink, TelegramBasket, Product, Task, TelegramAccount, WatchItem
 from .serializers import CheckoutSerializer, ProductSerializer, TaskSerializer, WatchSerializer
-from .tasks import transfer_if_completed
+from .tasks import schedule_next, transfer_if_completed
 from .shopping import Conflict, checkout, lock_family
 
 
@@ -24,8 +24,8 @@ def family_for(user):
 
 
 class HouseholdCollection(mixins.ListModelMixin, mixins.CreateModelMixin,
-                          mixins.UpdateModelMixin, viewsets.GenericViewSet):
-    http_method_names = ["get", "post", "patch", "options", "head"]
+                          mixins.UpdateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    http_method_names = ["get", "post", "patch", "delete", "options", "head"]
     pagination_class = None
 
     def get_queryset(self):
@@ -46,6 +46,13 @@ class HouseholdCollection(mixins.ListModelMixin, mixins.CreateModelMixin,
         self.perform_update(serializer)
         return Response(serializer.data)
 
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        lock_family(family_for(request.user))
+        obj = get_object_or_404(self.get_queryset().select_for_update(of=("self",)), pk=kwargs["pk"])
+        self.perform_destroy(obj)
+        return Response(status=204)
+
 
 class Products(HouseholdCollection):
     serializer_class = ProductSerializer
@@ -58,7 +65,14 @@ class Products(HouseholdCollection):
         if Product.objects.filter(family=family, name__iexact=name, location=location).exclude(
                 pk=getattr(current, "pk", None)).exists():
             raise Conflict("El producto ya existe en esa ubicación.")
-        serializer.save(family=family, **extra)
+        product = serializer.save(family=family, **extra)
+        # Stock mínimo: al bajar de ese nivel, vuelve solo a la lista con lo que falta.
+        data = serializer.validated_data
+        if product.min_stock and ("stock" in data or "min_stock" in data) and "wanted" not in data:
+            missing = product.min_stock - product.stock
+            if missing > product.wanted:
+                product.wanted = missing
+                product.save(update_fields=["wanted"])
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -83,8 +97,11 @@ class Tasks(HouseholdCollection):
 
     def perform_update(self, serializer):
         previous = serializer.instance.assignee_id
+        was_done = serializer.instance.state == Task.State.DONE
         task = serializer.save()
         transfer_if_completed(task)
+        if not was_done:
+            schedule_next(task)
         queue_assignment(task, self.request.user, previous)
 
 
@@ -102,7 +119,7 @@ def confirm_purchase(request):
 
 @api_view(["POST"])
 def command(request):
-    message = serializers.CharField(max_length=250).run_validation(request.data.get("message"))
+    message = serializers.CharField(max_length=500).run_validation(request.data.get("message"))
     return Response({"reply": interpret(request.user, family_for(request.user), message)})
 
 

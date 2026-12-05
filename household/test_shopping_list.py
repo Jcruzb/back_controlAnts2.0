@@ -84,3 +84,58 @@ class AddToListTests(TestCase):
         with self.assertRaises(Exception):
             transcribe(bot, {"file_id": "abc", "duration": 600})
         bot.call.assert_not_called()
+
+
+class HouseholdExtrasTests(TestCase):
+    """Borrado, stock mínimo, repetición, lenguaje natural y compra múltiple."""
+
+    def setUp(self):
+        self.user = User.objects.create_user("extras-user")
+        self.family = self.user.profile.family
+        self.client.force_login(self.user)
+
+    def command(self, message):
+        return self.client.post("/api/household/command/", {"message": message}, content_type="application/json")
+
+    def patch(self, path, body):
+        return self.client.patch("/api/household/" + path + "/", body, content_type="application/json")
+
+    def test_delete_is_scoped_to_the_family(self):
+        mine = Product.objects.create(family=self.family, name="Arroz")
+        other = User.objects.create_user("extras-other")
+        theirs = Product.objects.create(family=other.profile.family, name="Arroz")
+        self.assertEqual(self.client.delete(f"/api/household/products/{theirs.pk}/").status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/household/products/{mine.pk}/").status_code, 204)
+        self.assertTrue(Product.objects.filter(pk=theirs.pk).exists())
+
+    def test_min_stock_puts_the_product_back_on_the_list(self):
+        product = Product.objects.create(family=self.family, name="Café", stock=3, min_stock=2)
+        self.patch(f"products/{product.pk}", {"stock": 0, "version": 1})
+        product.refresh_from_db()
+        self.assertEqual(product.wanted, 2)
+
+    def test_natural_reminder_and_repeat(self):
+        reply = self.command("Recuérdame cada martes a las 20:00 sacar el vidrio").json()["reply"]
+        from .models import Task
+        task = Task.objects.get()
+        self.assertEqual((task.title, task.repeat), ("Sacar el vidrio", "weekly"))
+        self.assertIn("se repite cada semana", reply)
+        self.assertEqual(self.patch(f"tasks/{task.pk}", {"state": "done"}).status_code, 200)
+        following = Task.objects.exclude(pk=task.pk).get()
+        self.assertEqual(following.state, "open")
+        self.assertGreater(following.remind_at, task.remind_at)
+        self.patch(f"tasks/{task.pk}", {"notes": "x"})
+        self.assertEqual(Task.objects.count(), 2)
+
+    def test_purchase_of_several_products_without_quantity(self):
+        milk = Product.objects.create(family=self.family, name="Leche", wanted=3)
+        bread = Product.objects.create(family=self.family, name="Pan", wanted=0)
+        reply = self.command("Compré leche y 2 pan").json()["reply"]
+        self.assertEqual(self.command(reply.split("Para aceptar: ")[1]).status_code, 200)
+        milk.refresh_from_db(), bread.refresh_from_db()
+        self.assertEqual((milk.stock, milk.wanted, bread.stock), (3, 0, 2))
+
+    def test_remove_from_list(self):
+        Product.objects.create(family=self.family, name="Leche", wanted=3)
+        self.assertIn("Quitado", self.command("Quita leche de la lista").json()["reply"])
+        self.assertEqual(Product.objects.get().wanted, 0)

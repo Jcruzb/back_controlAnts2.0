@@ -1,6 +1,6 @@
 """Small, deterministic household vocabulary shared by the web and the bot."""
 import re
-from datetime import datetime, timedelta, timezone as utc_timezone
+from datetime import timedelta, timezone as utc_timezone
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -16,14 +16,95 @@ from .assignments import queue_assignment
 from .models import Product, Task, WatchItem
 from .serializers import TaskSerializer, WatchSerializer
 from .shopping import lock_family
+from .natural import WEEKDAYS, parse_when
 from .shopping_list import MAX_ITEMS, split_items
-from .tasks import transfer_if_completed
+from .tasks import schedule_next, transfer_if_completed
 
 
 HELP = ("Lista · Inventario · Mis tareas · Ocio\n"
-        "Apunta leche, 2 pan y huevos · Tarea montar la cama · Ver serie Severance\n"
-        "Aviso DD/MM/AAAA HH:MM Descongelar la cena\n"
-        "Compré 4 leche · Asignar 12 a usuario · Hecha 12 · Posponer 12 (una hora)")
+        "Apunta leche, 2 pan y huevos · Quita leche · Compré leche y pan\n"
+        "Recuérdame mañana a las 9 sacar la basura · Recuérdame cada martes tirar el vidrio\n"
+        "Tarea montar la cama · Ver serie Severance\n"
+        "Asignar 12 a usuario · Hecha 12 · Posponer 12 (una hora) · Posponer 12 mañana")
+
+REPEAT_WORDS = (
+    (re.compile(r"\b(?:cada\s+d[ií]a|todos\s+los\s+d[ií]as|a\s+diario)\b", re.I), "daily"),
+    (re.compile(r"\b(?:cada\s+semana|todas\s+las\s+semanas)\b", re.I), "weekly"),
+    (re.compile(r"\b(?:cada\s+mes|todos\s+los\s+meses)\b", re.I), "monthly"),
+    (re.compile(r"\b(?:cada\s+a[ñn]o|todos\s+los\s+a[ñn]os)\b", re.I), "yearly"),
+)
+EVERY_WEEKDAY = re.compile(r"\b(?:cada|todos\s+los)\s+(" + "|".join(WEEKDAYS) + r")\b", re.I)
+REPEAT_LABELS = {"daily": "cada día", "weekly": "cada semana", "monthly": "cada mes", "yearly": "cada año"}
+
+
+def to_aware(local):
+    """Local wall-clock time of the household -> aware datetime, refusing DST gaps."""
+    zone = ZoneInfo(settings.HOUSEHOLD_TIME_ZONE)
+    when = local.replace(tzinfo=zone)
+    if (when.utcoffset() != when.replace(fold=1).utcoffset() or
+            when.astimezone(utc_timezone.utc).astimezone(zone).replace(tzinfo=None) != local):
+        raise ValidationError("Elige otra hora fuera del cambio de horario.")
+    return when
+
+
+def local_now():
+    return timezone.now().astimezone(ZoneInfo(settings.HOUSEHOLD_TIME_ZONE)).replace(tzinfo=None)
+
+
+def spoken(when):
+    local = when.astimezone(ZoneInfo(settings.HOUSEHOLD_TIME_ZONE))
+    days = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+    return f"{days[local.weekday()]} {local:%d/%m/%Y %H:%M}"
+
+
+def natural_reminder(user, family, text):
+    """"mañana a las 9 sacar la basura", "cada martes tirar el vidrio"."""
+    repeat = ""
+    weekday = EVERY_WEEKDAY.search(text)
+    if weekday:
+        repeat, text = "weekly", text[:weekday.start()] + "el " + weekday[1] + text[weekday.end():]
+    else:
+        for pattern, value in REPEAT_WORDS:
+            if pattern.search(text):
+                repeat, text = value, pattern.sub(" ", text, count=1)
+                break
+    try:
+        local, title = parse_when(text, local_now())
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from None
+    if not title:
+        raise ValidationError("Dime qué debo recordarte. Ejemplo: Recuérdame mañana a las 9 sacar la basura.")
+    if local is None:
+        if not repeat:
+            raise ValidationError("No he entendido cuándo. Ejemplo: Recuérdame mañana a las 9 sacar la basura.")
+        local = local_now().replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    when = to_aware(local)
+    if when <= timezone.now():
+        raise ValidationError("Esa hora ya ha pasado. Elige una fecha futura.")
+    serializer = TaskSerializer(data={"title": title[:1].upper() + title[1:200], "assignee": user.pk,
+                                      "remind_at": when, "repeat": repeat}, context={"family": family})
+    serializer.is_valid(raise_exception=True)
+    task = serializer.save(family=family)
+    again = f" · se repite {REPEAT_LABELS[repeat]}" if repeat else ""
+    return f"Aviso #{task.pk}: {task.title} · {spoken(when)}{again}"
+
+
+def remove_from_list(family, products, text):
+    lock_family(family)
+    removed, missing = [], []
+    for _, name in split_items(text, products.values_list("name", flat=True)):
+        rows = list(products.filter(name__iexact=name, wanted__gt=0))
+        if not rows:
+            missing.append(name)
+        for product in rows:
+            product.wanted = 0
+            product.version += 1
+            product.save(update_fields=["wanted", "version"])
+            removed.append(product.name)
+    if not removed:
+        raise ValidationError("No está en la lista: " + ", ".join(missing))
+    reply = "Quitado de la lista: " + ", ".join(removed)
+    return reply + ("\nNo estaba: " + ", ".join(missing) if missing else "")
 
 
 def add_to_list(family, products, text):
@@ -114,32 +195,25 @@ def interpret(user, family, message):
     if command == "ocio":
         return lines_or_empty(WatchItem.objects.filter(family=family, watched=False)
                               .values_list("title", flat=True), "No hay títulos pendientes.")
-    match = re.fullmatch(r"aviso (\d{2}/\d{2}/\d{4} \d{2}:\d{2}) (.+)", text, re.I)
+    match = re.fullmatch(r"(?:recu[eé]rdame|av[ií]same|aviso|recordatorio|recordar)[:,]?\s+(.{1,240})", text, re.I | re.S)
     if match:
-        zone = ZoneInfo(settings.HOUSEHOLD_TIME_ZONE)
-        try:
-            local = datetime.strptime(match[1], "%d/%m/%Y %H:%M")
-        except ValueError:
-            raise ValidationError("Fecha u hora no válida.")
-        when = local.replace(tzinfo=zone)
-        if (when.utcoffset() != when.replace(fold=1).utcoffset() or
-                when.astimezone(utc_timezone.utc).astimezone(zone).replace(tzinfo=None) != local):
-            raise ValidationError("Elige otra hora fuera del cambio de horario.")
-        if when <= timezone.now():
-            raise ValidationError("Elige una fecha futura.")
-        serializer = TaskSerializer(data={"title": match[2], "assignee": user.pk, "remind_at": when},
-                                    context={"family": family})
-        serializer.is_valid(raise_exception=True)
-        task = serializer.save(family=family)
-        return f"Aviso #{task.pk}: {task.title} · {match[1]} ({zone.key})"
+        return natural_reminder(user, family, match[1])
     if command.startswith("tarea "):
         serializer = TaskSerializer(data={"title": text[6:], "assignee": user.pk}, context={"family": family})
         serializer.is_valid(raise_exception=True)
         task = serializer.save(family=family)
         return f"Tarea #{task.pk} asignada a ti: {task.title}"
-    match = re.fullmatch(r"compr[eé] ([1-9]\d{0,5}) (.{1,100})", text, re.I)
+    match = re.fullmatch(r"(?:he comprado|compr[eé])[:,]?\s+(.{1,400})", text, re.I | re.S)
     if match:
-        return chat_shopping.propose(user, family, match[2], int(match[1]))
+        items = split_items(match[1], products.values_list("name", flat=True))
+        if not items:
+            raise ValidationError("Dime qué has comprado. Ejemplo: Compré leche y 2 pan.")
+        if len(items) > MAX_ITEMS:
+            raise ValidationError(f"Registra como máximo {MAX_ITEMS} productos a la vez.")
+        return chat_shopping.propose_many(user, family, items)
+    match = re.fullmatch(r"(?:quita|borra|elimina|tacha)[:,]?\s+(.{1,300}?)(?:\s+de\s+la\s+lista)?", text, re.I | re.S)
+    if match:
+        return remove_from_list(family, products, match[1])
     match = re.fullmatch(r"confirmar compra (\d{1,18})", command)
     if match:
         return chat_shopping.confirm(user, family, match[1])
@@ -175,17 +249,33 @@ def interpret(user, family, message):
     match = re.fullmatch(r"apunta[:,]?\s+(.{1,500})", text, re.I | re.S)
     if match:
         return add_to_list(family, products, match[1])
-    match = re.fullmatch(r"(hecha|posponer) #?(\d{1,18})", command)
-    if match:
+    match = re.fullmatch(r"(hecha|posponer) #?(\d{1,18})(?:\s+(.{1,80}))?", command)
+    if match and not (match[1] == "hecha" and match[3]):
         lock_family(family)
         task = get_object_or_404(Task.objects.select_for_update(), family=family, pk=match[2])
         if match[1] == "hecha":
+            was_done = task.state == Task.State.DONE
             task.state = Task.State.DONE
             task.save(update_fields=["state"])
             transfer_if_completed(task)
+            following = None if was_done else schedule_next(task)
+            if following and following.remind_at:
+                return f"Hecha: {task.title}\nSiguiente: {spoken(following.remind_at)}"
             return f"Hecha: {task.title}"
         if task.state == Task.State.DONE:
             return f"Ya está hecha: {task.title}"
+        if match[3]:
+            try:
+                local, extra = parse_when(match[3], local_now())
+            except ValueError as exc:
+                raise ValidationError(str(exc)) from None
+            if local is None or extra:
+                raise ValidationError("No he entendido hasta cuándo. Ejemplo: Posponer 12 mañana a las 9.")
+            task.remind_at = to_aware(local)
+            if task.remind_at <= timezone.now():
+                raise ValidationError("Esa hora ya ha pasado.")
+            task.save(update_fields=["remind_at"])
+            return f"Recordatorio pospuesto al {spoken(task.remind_at)}: {task.title}"
         task.remind_at = timezone.now() + timedelta(hours=1)
         task.save(update_fields=["remind_at"])
         return f"Recordatorio pospuesto una hora: {task.title}"

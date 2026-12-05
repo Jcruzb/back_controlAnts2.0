@@ -161,7 +161,8 @@ def deliver_reminders(bot):
                     continue
                 try:
                     bot.call("sendMessage", chat_id=target.chat_id, text=current.title,
-                             reply_markup={"keyboard": [[f"Hecha {current.pk}", f"Posponer {current.pk}"]],
+                             reply_markup={"keyboard": [[f"Hecha {current.pk}", f"Posponer {current.pk}"],
+                                                        [f"Posponer {current.pk} mañana"]],
                                            "resize_keyboard": True, "one_time_keyboard": True})
                 except TelegramUnavailable:
                     receipt.failures += 1

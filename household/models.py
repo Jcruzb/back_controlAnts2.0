@@ -22,6 +22,10 @@ class Product(FamilyRecord):
     stock = models.PositiveIntegerField(default=0)
     wanted = models.PositiveIntegerField(default=0)
     version = models.PositiveIntegerField(default=1)
+    # Below this stock the product goes back to the shopping list by itself. 0 switches it off.
+    min_stock = models.PositiveIntegerField(default=0)
+    expires_on = models.DateField(null=True, blank=True)
+    aisle = models.CharField(max_length=40, blank=True)
 
     class Meta:
         ordering = ["name", "pk"]
@@ -46,7 +50,16 @@ class Task(FamilyRecord):
         WAITING = "waiting", "En espera"
         DONE = "done", "Hecha"
 
+    class Repeat(models.TextChoices):
+        NEVER = "", "No se repite"
+        DAILY = "daily", "Cada día"
+        WEEKLY = "weekly", "Cada semana"
+        MONTHLY = "monthly", "Cada mes"
+        YEARLY = "yearly", "Cada año"
+
     title = models.CharField(max_length=200)
+    notes = models.TextField(blank=True, max_length=1000)
+    repeat = models.CharField(max_length=8, choices=Repeat.choices, blank=True, default="")
     frozen_product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
     portions = models.PositiveIntegerField(default=0)
     transferred_at = models.DateTimeField(null=True, blank=True)
@@ -110,6 +123,8 @@ class ShoppingDraft(FamilyRecord):
     quantity = models.PositiveIntegerField()
     key = models.UUIDField(unique=True)
     expires = models.DateTimeField()
+    # Further lines of the same proposal: [{"product": id, "quantity": n, "version": v}]
+    extra = models.JSONField(default=list, blank=True)
 
 
 class TelegramBasket(models.Model):

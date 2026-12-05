@@ -70,7 +70,7 @@ def store_item(user,family,body):
     return serializer.save(family=family,saved_by=user), True
 
 
-class Saved(mixins.RetrieveModelMixin,mixins.DestroyModelMixin,HouseholdCollection):
+class Saved(mixins.RetrieveModelMixin,HouseholdCollection):
     serializer_class = SavedSerializer
     http_method_names = ["get","post","patch","delete","head","options"]
 

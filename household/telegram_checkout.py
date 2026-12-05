@@ -207,7 +207,9 @@ def dispatch(account, message, bot=None):
     button = LABEL.fullmatch(text)
     direct = COST.fullmatch(text)
     direct = direct and ("," in direct[2] or "." in direct[2] or text.endswith("€")) and not text.startswith("/")
-    if text.split(" ", 1)[0].casefold() in {"aviso", "tarea", "ver", "apunta", "compré", "compre", "asignar"}:
+    if text.split(" ", 1)[0].casefold() in {
+            "aviso", "tarea", "ver", "apunta", "compré", "compre", "asignar", "recuérdame", "recuerdame",
+            "avísame", "avisame", "recordatorio", "recordar", "quita", "borra", "elimina", "tacha", "posponer", "he"}:
         direct = False
     start = text in {"Empezar compra", "Añadir gasto", "Retomar borrador", "Cancelar borrador"}
     if not (start or button or reply_tag or message.get("photo") or direct):
