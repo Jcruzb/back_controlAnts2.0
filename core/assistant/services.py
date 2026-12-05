@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import logging
+from core.periods import current_label
 from datetime import date
 from time import monotonic
 import uuid
@@ -74,7 +75,7 @@ class AssistantApplicationService:
         started_at = monotonic()
         tool_name = None
         try:
-            reference_date = self._reference_date(context)
+            reference_date = self._reference_date(context, family)
             match = self.deterministic_service.can_handle(
                 message=message,
                 reference_date=reference_date,
@@ -171,9 +172,12 @@ class AssistantApplicationService:
             raise
 
     @staticmethod
-    def _reference_date(context):
+    def _reference_date(context, family=None):
+        # Solo se usan su año y su mes, como etiqueta del periodo de referencia.
         if context:
             return date(context["year"], context["month"], 1)
+        if family is not None:
+            return date(*current_label(family), 1)
         return current_local_date()
 
     def process_intent(self, *, actor, family, intent, arguments):

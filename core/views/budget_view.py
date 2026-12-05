@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.models import Income, IncomePlan, IncomePlanVersion, Month
+from core.periods import describe
 from core.serializers.category_serializer import CategorySerializer
 from core.services.budget_service import BudgetService
 
@@ -145,5 +146,8 @@ class BudgetView(APIView):
             year=year,
             month=month,
         )
+
+        # Fechas reales del periodo: con el modo nómina no coincide con el mes natural.
+        data['period_window'] = describe(request.user.profile.family, year, month)
 
         return Response(data)

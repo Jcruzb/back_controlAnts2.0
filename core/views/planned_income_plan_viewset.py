@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
 from core.models import Income, IncomePlan, IncomePlanVersion, Month, Profile
+from core.periods import default_date, fits, sync_start
 from core.serializers.category_serializer import CategorySerializer
 from core.serializers.planned_income_plan_serializer import IncomePlanSerializer
 from core.permissions import IsFamilyAdminOrReadOnly
@@ -467,7 +468,7 @@ class IncomePlanViewSet(ModelViewSet):
         amount_value = _to_decimal_amount(amount)
 
         if date_value is None:
-            date_obj = _default_income_date(year_int, month_int, plan.due_day)
+            date_obj = default_date(profile.family, year_int, month_int, plan.due_day, plan)
         else:
             if isinstance(date_value, str):
                 date_obj = _parse_yyyy_mm_dd(date_value)
@@ -476,7 +477,7 @@ class IncomePlanViewSet(ModelViewSet):
             else:
                 raise ValidationError({'date': 'Invalid date value'})
 
-            if date_obj.year != year_int or date_obj.month != month_int:
+            if not fits(profile.family, year_int, month_int, date_obj, plan):
                 raise ValidationError({'date': 'date must be within the selected month'})
 
         try:
@@ -492,6 +493,8 @@ class IncomePlanViewSet(ModelViewSet):
         except IntegrityError:
             raise ValidationError({'detail': 'This income plan is already resolved for this month'})
 
+        if plan.opens_period:
+            sync_start(month_obj)
         return income
 
     @action(detail=True, methods=['post'], url_path='record-receipt')
@@ -507,7 +510,7 @@ class IncomePlanViewSet(ModelViewSet):
         payload = ReceiptInputSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         values = payload.validated_data
-        if (values['date'].year, values['date'].month) != (year, month):
+        if not fits(plan.family, year, month, values['date'], plan):
             raise ValidationError({'date': 'date must be within the selected month'})
         month_obj = _get_or_create_month(plan.family, year, month)
         month_obj = Month.objects.select_for_update().get(pk=month_obj.pk)
@@ -527,6 +530,8 @@ class IncomePlanViewSet(ModelViewSet):
                 {'detail': 'This income plan already has a different receipt for this month',
                  'income_id': income.pk}, status=409,
             )
+        if created and plan.opens_period:
+            sync_start(month_obj)
         return Response({'detail': 'OK', 'income_id': income.pk, 'created': created})
 
     @action(detail=True, methods=['post'], url_path='change-planned-amount')
@@ -554,6 +559,7 @@ class IncomePlanViewSet(ModelViewSet):
         })
 
     @action(detail=True, methods=['post'], url_path='confirm')
+    @transaction.atomic
     def confirm(self, request, pk=None):
         year_int, month_int = self._parse_year_month(request)
         plan = self.get_object()
@@ -568,7 +574,8 @@ class IncomePlanViewSet(ModelViewSet):
             year_int,
             month_int,
             amount=str(version.planned_amount),
-            date_value=None,
+            # Fecha real del cobro, opcional: en modo nómina es la que abre el periodo.
+            date_value=(request.data.get('date') or None) if isinstance(request.data, dict) else None,
             description=(request.data.get('description', '') if isinstance(request.data, dict) else ''),
         )
 

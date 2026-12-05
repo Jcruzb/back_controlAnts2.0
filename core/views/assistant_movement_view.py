@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from core.assistant.movements import DraftInput, ProposalInput, draft_movements
 from core.models import Family, FamilyCategoryAlias, Month, MovementProposal, Profile
+from core.periods import month_for
 from core.serializers.expense_serializer import ExpenseSerializer
 from core.serializers.income_serializer import IncomeSerializer
 from core.views.expense_viewset import ExpenseViewSet
@@ -78,7 +79,7 @@ class AssistantMovementConfirmView(AssistantMovementBase):
         serializer = ProposalInput(data={'movements': proposal.movements}, context={'family': family})
         serializer.is_valid(raise_exception=True)
         for row in serializer.validated_data['movements']:
-            month, _ = Month.objects.get_or_create(family=family, year=row['date'].year, month=row['date'].month)
+            month = month_for(family, row['date'])
             month = Month.objects.select_for_update().get(pk=month.pk)
             if month.is_closed:
                 raise ValidationError({'date': 'This month is closed and cannot be modified.'})

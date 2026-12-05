@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from core.periods import current_label
 from django.conf import settings
 
 from core.assistant.deterministic.alerts import AlertEvaluator
@@ -23,6 +24,7 @@ from core.assistant.visual_contract.response import AssistantVisualResponse
 
 class DetailResponseBuilder:
     def __init__(self, *, actor, family, request_id, tool_cache=None):
+        self.family = family
         self.cache = tool_cache or ToolExecutionCache(actor=actor, family=family)
         self.request_id = request_id
         self.alerts = AlertEvaluator(currency=settings.DEFAULT_CURRENCY)
@@ -269,7 +271,5 @@ class DetailResponseBuilder:
             )],
         )
 
-    @staticmethod
-    def _is_future(*, year, month):
-        today = current_local_date()
-        return (year, month) > (today.year, today.month)
+    def _is_future(self, *, year, month):
+        return (year, month) > current_label(self.family)

@@ -10,6 +10,18 @@ class Family(models.Model):
     name = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Cuándo empieza el periodo de presupuesto. "calendar": el día 1. "payday": el día
+    # en que entra la primera nómina (ver core/periods.py y docs/periods.md).
+    period_mode = models.CharField(
+        max_length=10,
+        choices=[("calendar", "Día 1"), ("payday", "Primera nómina")],
+        default="calendar",
+    )
+    payday_hint = models.PositiveSmallIntegerField(default=25)  # día habitual de cobro
+    # Primer periodo gobernado por la nómina; los anteriores no se tocan.
+    payday_since_year = models.IntegerField(null=True, blank=True)
+    payday_since_month = models.IntegerField(null=True, blank=True)
+
     def __str__(self):
         return self.name
     
@@ -33,6 +45,8 @@ class Month(models.Model):
     year = models.IntegerField()
     month = models.IntegerField()  # 1 - 12
     is_closed = models.BooleanField(default=False)
+    # Fecha real de inicio cuando lo abrió una nómina. Vacío: día 1 o inicio estimado.
+    starts_on = models.DateField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -100,6 +114,8 @@ class IncomePlan(models.Model):
     due_day = models.IntegerField(null=True, blank=True)  # 1 - 31
 
     active = models.BooleanField(default=True)
+    # Nómina: su primer cobro abre el periodo cuando la familia usa el modo "payday".
+    opens_period = models.BooleanField(default=False)
 
     start_month = models.ForeignKey(
         Month,

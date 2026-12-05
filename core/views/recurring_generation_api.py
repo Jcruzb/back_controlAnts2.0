@@ -11,6 +11,7 @@ from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 
 from core.models import RecurringPayment, Expense, Month, Profile
+from core.periods import month_for
 from core.services.recurring_payment_service import (
     get_or_create_recurring_payment_occurrence,
 )
@@ -24,15 +25,8 @@ class GenerateRecurringExpensesAPIView(APIView):
         profile = get_object_or_404(Profile, user=request.user)
 
         today = timezone.now().date()
-        year = today.year
-        month_num = today.month
-
-        month_obj, _ = Month.objects.get_or_create(
-            family=profile.family,
-            year=year,
-            month=month_num,
-            defaults={'is_closed': False},
-        )
+        month_obj = month_for(profile.family, today)
+        year, month_num = month_obj.year, month_obj.month
 
         if month_obj.is_closed:
             raise ValidationError('This month is closed and cannot generate expenses')

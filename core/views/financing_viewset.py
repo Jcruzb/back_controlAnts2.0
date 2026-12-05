@@ -10,6 +10,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from core.models import CreditAccount, FinancedPurchase, FinancingInstallment, FinancingPayment, Expense, Month, Profile, Family
+from core.periods import month_for
 from core.permissions import IsFamilyAdminOrReadOnly
 
 
@@ -107,7 +108,7 @@ class FinancedPurchaseViewSet(FamilyCreateListViewSet):
     def perform_create(self, serializer):
         family = self.request.user.profile.family
         purchase_date = serializer.validated_data['purchase_date']
-        month, _ = Month.objects.get_or_create(family=family, year=purchase_date.year, month=purchase_date.month)
+        month = month_for(family, purchase_date)
         month = Month.objects.select_for_update().get(pk=month.pk)
         if month.is_closed:
             raise ValidationError('Purchase month is closed')
@@ -159,7 +160,7 @@ class FinancingInstallmentViewSet(viewsets.GenericViewSet):
         paid_date = values['date']
         if paid_date < row.purchase.purchase_date:
             raise ValidationError({'date': 'Payment cannot precede purchase'})
-        month, _ = Month.objects.get_or_create(family=profile.family, year=paid_date.year, month=paid_date.month)
+        month = month_for(profile.family, paid_date)
         month = Month.objects.select_for_update().get(pk=month.pk)
         if month.is_closed:
             raise ValidationError('Payment month is closed')

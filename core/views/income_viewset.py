@@ -5,6 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.viewsets import ModelViewSet
 
 from core.models import Income, IncomePlan, Month, Profile
+from core.periods import month_for_income, sync_start
 from core.serializers.income_serializer import IncomeSerializer
 
 
@@ -71,12 +72,8 @@ class IncomeViewSet(ModelViewSet):
         if not income_date:
             raise ValidationError({'date': 'Date is required'})
 
-        month_obj, _ = Month.objects.get_or_create(
-            family=profile.family,
-            year=income_date.year,
-            month=income_date.month,
-            defaults={'is_closed': False},
-        )
+        month_obj = month_for_income(
+            profile.family, income_date, serializer.validated_data.get('income_plan'))
 
         if month_obj.is_closed:
             raise ValidationError('This month is closed and cannot be modified')
@@ -88,10 +85,12 @@ class IncomeViewSet(ModelViewSet):
         self._validate_category_and_plan(profile, serializer, month_obj=month_obj)
 
         try:
-            serializer.save(
+            income = serializer.save(
                 user=self.request.user,
                 month=month_obj,
             )
+            if income.income_plan_id and income.income_plan.opens_period:
+                sync_start(month_obj)
         except IntegrityError:
             # Most likely: uniq_income_per_month_per_income_plan
             raise ValidationError({'income_plan': 'This income plan is already resolved for this month'})
@@ -115,12 +114,9 @@ class IncomeViewSet(ModelViewSet):
         new_date = serializer.validated_data.get('date')
         target_month = instance.month
         if new_date is not None:
-            month_obj, _ = Month.objects.get_or_create(
-                family=profile.family,
-                year=new_date.year,
-                month=new_date.month,
-                defaults={'is_closed': False},
-            )
+            month_obj = month_for_income(
+                profile.family, new_date,
+                serializer.validated_data.get('income_plan', instance.income_plan))
             if month_obj.is_closed:
                 raise ValidationError('This month is closed and cannot be modified')
             target_month = month_obj
@@ -151,18 +147,20 @@ class IncomeViewSet(ModelViewSet):
             if exists:
                 raise ValidationError({'income_plan': 'This income plan is already resolved for this month'})
 
+        previous_month = instance.month
         try:
-            if new_date is not None:
-                serializer.save(month=target_month)
-                return
-
-            serializer.save()
+            income = serializer.save(month=target_month)
         except IntegrityError:
             raise ValidationError({'income_plan': 'This income plan is already resolved for this month'})
+        # La fecha de una nómina fija el inicio del periodo: recalcularlo si ha cambiado.
+        for month_obj in {previous_month, income.month}:
+            sync_start(month_obj)
 
     def perform_destroy(self, instance):
         # Block deletes for closed months
         if instance.month.is_closed:
             raise ValidationError('This month is closed and cannot be modified')
 
+        month_obj = instance.month
         instance.delete()
+        sync_start(month_obj)

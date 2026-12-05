@@ -18,6 +18,7 @@ from core.views.auth_view import (
     RegisterView,
 )
 from core.views.family_member_view import FamilyMemberListView
+from core.views.period_view import PeriodView
 from core.views.assistant_view import AssistantMessageView
 from core.views.assistant_movement_view import (AssistantMovementDraftView, AssistantMovementProposalView, AssistantMovementConfirmView)
 
@@ -88,6 +89,7 @@ urlpatterns = [
     path('auth/change-password/', ChangePasswordView.as_view(), name='auth-change-password'),
     path("budget/", BudgetView.as_view(), name="budget"),
     path("family/members/", FamilyMemberListView.as_view(), name="family-members"),
+    path("period/", PeriodView.as_view(), name="period"),
     path("assistant/messages/", AssistantMessageView.as_view(), name="assistant-messages"),
 ]
 

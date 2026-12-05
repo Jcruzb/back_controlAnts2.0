@@ -2,7 +2,8 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
-from core.models import Month, Profile
+from core.models import Profile
+from core.periods import month_for
 from core.services.recurring_payment_service import (
     get_or_create_recurring_payment_occurrence,
 )
@@ -60,12 +61,7 @@ def create_expense(user, serializer):
     if not expense_date:
         raise ValidationError({'date': 'Date is required'})
 
-    month_obj, _ = Month.objects.select_for_update().get_or_create(
-        family=profile.family,
-        year=expense_date.year,
-        month=expense_date.month,
-        defaults={'is_closed': False},
-    )
+    month_obj = month_for(profile.family, expense_date, lock=True)
 
     if month_obj.is_closed:
         raise ValidationError('This month is closed and cannot be modified')

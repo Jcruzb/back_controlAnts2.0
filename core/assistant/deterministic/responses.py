@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from core.periods import current_label
 from django.conf import settings
 
 from core.assistant.deterministic.alerts import AlertEvaluator
@@ -21,6 +22,7 @@ from core.assistant.visual_contract.response import AssistantVisualResponse
 
 class InitialResponseBuilder:
     def __init__(self, *, actor, family, request_id, tool_cache=None):
+        self.family = family
         self.cache = tool_cache or ToolExecutionCache(actor=actor, family=family)
         self.request_id = request_id
         self.alerts = AlertEvaluator(currency=settings.DEFAULT_CURRENCY)
@@ -42,8 +44,7 @@ class InitialResponseBuilder:
         return budget, cash
 
     def _evaluated_alerts(self, *, budget, cash):
-        today = current_local_date()
-        future = (budget["period"]["year"], budget["period"]["month"]) > (today.year, today.month)
+        future = (budget["period"]["year"], budget["period"]["month"]) > current_label(self.family)
         return self.alerts.evaluate(budget=budget, cash=cash, period_is_future=future)
 
     def monthly_summary(self, *, year, month):

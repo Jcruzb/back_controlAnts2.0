@@ -8,6 +8,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from core.models import Category, FamilyCategoryAlias, Month
+from core.periods import label_for, period_range
 
 
 def normalize(value):
@@ -44,7 +45,7 @@ class MovementInput(StrictSerializer):
         family = self.context['family']
         if not Category.objects.filter(pk=data['category'], family=family).exists():
             raise serializers.ValidationError({'category': 'Category does not belong to your family.'})
-        if Month.objects.filter(family=family, year=data['date'].year, month=data['date'].month, is_closed=True).exists():
+        if Month.objects.filter(family=family, is_closed=True, **dict(zip(('year', 'month'), label_for(family, data['date'])))).exists():
             raise serializers.ValidationError({'date': 'This month is closed and cannot be modified.'})
         data['alias'] = normalize(data['alias'])
         if data['learn_alias'] and not data['alias']:
@@ -72,7 +73,7 @@ def draft_movements(text, year, month, family):
     if not 1 <= len(lines) <= 20:
         raise serializers.ValidationError({'text': 'Write between 1 and 20 movements, one per line.'})
     today = timezone.localdate()
-    default_date = today if (today.year, today.month) == (year, month) else date(year, month, 1)
+    default_date = today if label_for(family, today) == (year, month) else period_range(family, year, month)[0]
     categories = list(Category.objects.filter(family=family))
     aliases = list(FamilyCategoryAlias.objects.filter(family=family, category__family=family))
     rows = []
@@ -109,7 +110,7 @@ def draft_movements(text, year, month, family):
                 errors.append('La fecha indicada no coincide con hoy. Revisa la fecha.')
             else:
                 parsed_date = today.isoformat()
-                if (today.year, today.month) != (year, month):
+                if label_for(family, today) != (year, month):
                     errors.append('Hoy pertenece a otro período. Revisa la fecha antes de guardar.')
         without_dates = re.sub(r'\b\d{4}-\d{2}-\d{2}\b', '', line)
         amounts = re.findall(r'(?<![\w.,])[-+]?\d+(?:[.,]\d{1,2})?(?![\w.,])', without_dates)

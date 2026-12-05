@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.db.models import Sum, Q
 
 
+from core.periods import period_range
 from core.models import (
     Month,
     Expense,
@@ -92,12 +93,7 @@ class BudgetService:
         }
 
     def get_active_recurring_payments(self):
-        month_start = date(self.year, self.month, 1)
-        month_end = date(
-            self.year,
-            self.month,
-            monthrange(self.year, self.month)[1]
-        )
+        month_start, month_end = period_range(self.family, self.year, self.month)
 
         return RecurringPayment.objects.filter(
             family=self.family,

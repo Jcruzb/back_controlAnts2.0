@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 
 from core.models import Expense, Profile, Month, FinancingPayment
+from core.periods import month_for
 from core.serializers.expense_serializer import ExpenseSerializer
 from core.services.expense_creation import (
     create_expense, ensure_recurring_occurrence_is_open, ensure_planned_occurrence_is_open,
@@ -115,12 +116,7 @@ class ExpenseViewSet(ModelViewSet):
         if new_date is not None:
             profile = get_object_or_404(Profile, user=self.request.user)
 
-            month_obj, _ = Month.objects.get_or_create(
-                family=profile.family,
-                year=new_date.year,
-                month=new_date.month,
-                defaults={'is_closed': False},
-            )
+            month_obj = month_for(profile.family, new_date)
 
             if month_obj.is_closed:
                 raise ValidationError('This month is closed and cannot be modified')

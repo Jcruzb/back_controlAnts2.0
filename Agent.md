@@ -310,6 +310,12 @@ Typical local usage:
 
 Recurring-payment seed rows may include optional `payer` as a username. The command validates that the payer belongs to the same family.
 
+## Periodo de presupuesto
+
+- El mes puede empezar el día 1 o con la primera nómina (`Family.period_mode`). Reglas, API y límites en `docs/periods.md`.
+- Para saber a qué `Month` pertenece una fecha usa siempre `core.periods.month_for`; nunca `date.year/date.month`.
+- Ideas aparcadas de producto en `docs/roadmap.md`.
+
 ## Important Files
 
 - [core/models.py](/Users/juancruzballadares/Desktop/Proyectos/back_ControlAnts2.0/core/models.py)
