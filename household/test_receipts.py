@@ -97,6 +97,13 @@ class ReceiptTests(APITestCase):
             "chat": {"id": 77, "type": "private"}, "from": {"id": 77}, "text": text, **extra}})
         return self.last[1]
 
+    def press(self, data):
+        self.seq += 1
+        self.last = handle_update({"update_id": self.seq, "callback_query": {
+            "id": "q", "from": {"id": 77}, "data": data,
+            "message": {"chat": {"id": 77, "type": "private"}}}})
+        return self.last[1]
+
     def test_telegram_pdf_asks_category_then_saves(self):
         TelegramAccount.objects.create(user=self.user, family=self.family, chat_id=77)
         with patch("household.receipts.download", return_value=b"%PDF-x"), \
@@ -105,10 +112,12 @@ class ReceiptTests(APITestCase):
         self.assertIn("Carrefour", reply)
         self.assertIn("cuadran", reply)
         record = ReceiptScan.objects.get()
-        button = f"Guardar ticket {record.pk} en Supermercado"
-        self.assertIn([button], self.last[2]["keyboard"])
-        self.assertIn("Ticket guardado", self.send(button))
-        self.assertIn("ya estaba guardado", self.send(button))
+        buttons = [button for row in self.last[2]["inline_keyboard"] for button in row]
+        data = f"Guardar ticket {record.pk} cat {self.category.pk}"
+        self.assertIn({"text": "Supermercado", "callback_data": data}, buttons)
+        self.assertTrue(all(len(button["callback_data"].encode()) <= 64 for button in buttons))
+        self.assertIn("Ticket guardado", self.press(data))
+        self.assertIn("ya estaba guardado", self.send(f"Guardar ticket {record.pk} en Supermercado"))
         self.milk.refresh_from_db()
         self.assertEqual((self.milk.stock, self.milk.wanted, Expense.objects.count()), (7, 0, 1))
 
@@ -118,5 +127,7 @@ class ReceiptTests(APITestCase):
                 patch("household.receipts.read", return_value=(PARSED, "ocr")):
             self.send(photo=[{"file_id": "f"}])
         record = ReceiptScan.objects.get()
-        self.assertIn("descartado", self.send(f"Descartar ticket {record.pk}"))
+        self.assertIn({"text": "🗑 Descartar ticket", "callback_data": f"Descartar ticket {record.pk}"},
+                      self.last[2]["inline_keyboard"][-1])
+        self.assertIn("descartado", self.press(f"Descartar ticket {record.pk}"))
         self.assertEqual((ReceiptScan.objects.count(), Expense.objects.count()), (0, 0))

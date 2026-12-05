@@ -110,6 +110,11 @@ def handle_update(update, bot=None):
     cursor.last_update_at = timezone.now()
     cursor.save(update_fields=["next_update", "last_update_at"])
     message = update.get("message", {})
+    pressed = update.get("callback_query")
+    if pressed:
+        # Un botón pegado a un mensaje vale como si la persona hubiera escrito su orden.
+        message = {"chat": pressed.get("message", {}).get("chat", {}), "from": pressed.get("from", {}),
+                   "text": pressed.get("data", "")}
     chat = message.get("chat", {})
     if chat.get("type") != "private" or chat.get("id") != message.get("from", {}).get("id"):
         return None

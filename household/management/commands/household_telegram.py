@@ -25,7 +25,7 @@ class Command(BaseCommand):
                 deliver_reminders(bot)
                 cursor, _ = BotCursor.objects.get_or_create(pk=1)
                 updates = bot.call("getUpdates", offset=next_offset(cursor), timeout=0 if options["once"] else 10,
-                                   allowed_updates=["message"])
+                                   allowed_updates=["message", "callback_query"])
                 batch_received = time.time()
                 batch_started = time.monotonic()
                 for update in updates:
@@ -42,6 +42,13 @@ class Command(BaseCommand):
     def process_update(self, bot, update, batch_received, batch_started):
         started = time.monotonic()
         result = handle_update(update, bot=bot)
+        pressed = update.get("callback_query")
+        if pressed:
+            try:
+                # Quita el reloj de espera del botón; si falla, la respuesta llega igual.
+                bot.call("answerCallbackQuery", callback_query_id=pressed["id"])
+            except TelegramUnavailable:
+                pass
         if not result:
             return
         chat, reply, markup = result
@@ -54,7 +61,7 @@ class Command(BaseCommand):
             outcome = "accepted"
         finally:
             # Telegram timestamps have one-second resolution. Never log text or chat IDs.
-            sent_at = update["message"].get("date")
+            sent_at = update.get("message", {}).get("date")
             age_seconds = int(batch_received) - sent_at if isinstance(sent_at, int) else "unknown"
             self.stderr.write(f"Nilo reply={outcome} inbound_age_s={age_seconds} "
                               f"batch_queue_ms={(started - batch_started) * 1000:.0f} "

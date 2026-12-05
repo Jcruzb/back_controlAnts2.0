@@ -230,7 +230,7 @@ def confirm_receipt(request, pk):
 
 # --- Telegram ----------------------------------------------------------------
 
-ORDER = re.compile(r"(Guardar|Solo gasto|Descartar) ticket (\d{1,12})(?: en (.{1,100}))?", re.I)
+ORDER = re.compile(r"(Guardar|Solo gasto|Descartar) ticket (\d{1,12})(?: en (.{1,100})| cat (\d{1,12}))?", re.I)
 FILE_PATH = re.compile(r"(?:photos|documents)/[A-Za-z0-9_.-]+")
 HOME_ROW = ["Menú"]
 
@@ -290,18 +290,24 @@ def telegram_view(record):
         if groups[key]:
             text.append(f"{title} ({len(groups[key])}): {shorten(groups[key])}.")
     family = record.family
+    # Botones pegados al mensaje: se ven siempre y no hay que escribir nada.
+    # callback_data admite 64 bytes, así que la categoría viaja por id.
+    def button(label, order):
+        return {"text": label, "callback_data": f"{order} ticket {record.pk}"}
+
     rows = []
     if plan["category"]:
         category = Category.objects.filter(family=family, pk=plan["category"]).first()
         text.append(f"Gasto: {plan['total'].replace('.', ',')} € en {category.name}.")
-        rows += [[f"Guardar ticket {record.pk}"], [f"Solo gasto ticket {record.pk}"]]
+        rows += [[button("✅ Guardar", "Guardar")], [button("Solo el gasto", "Solo gasto")]]
     else:
-        text.append("¿En qué categoría guardo el gasto?")
-        rows += [[f"Guardar ticket {record.pk} en {category.name}"]
-                 for category in Category.objects.filter(family=family).order_by("name")[:10]]
+        text.append("¿En qué categoría guardo el gasto? Toca una:")
+        names = [{"text": category.name, "callback_data": f"Guardar ticket {record.pk} cat {category.pk}"}
+                 for category in Category.objects.filter(family=family).order_by("name")[:40]]
+        rows += [names[start:start + 2] for start in range(0, len(names), 2)]
     text.append("Para cambiar productos o cantidades, ábrelo en la app: Compra → Ticket.")
-    rows += [[f"Descartar ticket {record.pk}"], HOME_ROW]
-    return "\n".join(text), {"keyboard": rows, "resize_keyboard": True}
+    rows.append([button("🗑 Descartar ticket", "Descartar")])
+    return "\n".join(text), {"inline_keyboard": rows}
 
 
 def telegram_reply(account, message, bot=None):
@@ -327,6 +333,10 @@ def telegram_reply(account, message, bot=None):
         category = Category.objects.filter(family=account.family, name__iexact=order[3].strip()).values_list("pk", flat=True).first()
         if not category:
             raise ValidationError("No encuentro esa categoría. Elige una de los botones.")
+    elif order[4]:
+        category = Category.objects.filter(family=account.family, pk=order[4]).values_list("pk", flat=True).first()
+        if not category:
+            raise ValidationError("Esa categoría ya no existe. Elige otra.")
     choices = default_choices(record, category, inventory=action == "guardar")
     if not choices["category"]:
         return telegram_view(record)
