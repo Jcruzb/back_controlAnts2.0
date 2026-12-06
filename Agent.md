@@ -381,3 +381,91 @@ messages endpoint remains read-only. Proposals are immutable, actor/family-bound
 expire after 15 minutes and create all movements atomically with idempotent
 confirmation. Family category aliases are learned only with an explicit per-row
 opt-in after successful confirmation. See `docs/assistant-ai/movement-proposals.md`.
+
+## Hogar: nombres limpios, órdenes de lista y secciones del súper
+
+Detalle en `docs/household.md`. Las decisiones viven en módulos puros (sin Django) con tests
+ejecutables con `python3 -m unittest`:
+
+- `household/naming_rules.py`: `store_name`, `product_name`, `similar_products`.
+- `household/section_rules.py`: `SECTIONS`, `section_for`.
+- `household/shopping_list.py`: `split_items`, `list_command`, `need_items`.
+
+**Regla general:** toda función pura que procese datos guardados o texto libre tolera vacío, `None`,
+solo símbolos y tipos que no sean texto, y nunca lanza. Se aplican a filas que ya existen
+(`PriceRecord.store`, claves de alias, nombres de producto): una fila rara no puede dar un 500.
+
+### Tickets
+
+- `receipts.proposal` devuelve `store` limpio («LIDL SUPERMERCADOS S.A.U» → «Lidl») y, por línea,
+  `name` limpio y `candidates: [{id, name}]` (0–3 posibles duplicados; solo en líneas `new`, solo
+  informativo). Si el nombre limpio coincide exactamente con un producto existente, la línea llega
+  como `match: "guess"` con ese producto (al confirmar se fundiría igualmente).
+- `receipts.confirm` guarda la tienda limpia en el gasto, `last_store`, `PriceRecord`, la huella y
+  la clave de los alias nuevos. `ReceiptScan.data` conserva el texto leído.
+- **Compatibilidad sin migrar:** alias (`normalize(tienda cruda)[:40]`), huellas de compra y gastos
+  antiguos no se reescriben. `receipts.store_keys` busca por la clave nueva, luego por la antigua y
+  luego por cualquier clave de alias de la familia que `store_name` reduzca a la misma tienda; la
+  huella de ticket repetido usa esas mismas claves; `guess_category` toma el gasto más reciente con
+  el nombre limpio o el crudo y, si no hay, otra forma del mismo nombre. No cambies `normalize`,
+  `fingerprint` ni `store_name` sin mantener esa búsqueda.
+- `product_name` (lo que devuelve `suggested_name`) expande abreviaturas, quita gramos, recuentos,
+  códigos y restos de marca blanca, y conserva al final los formatos que distinguen productos:
+  L, cl, ml y kg («Coca-cola zero 2 L»). Solo afecta a productos nuevos.
+- `prices.summary` agrupa por `store_name(tienda)`: los precios antiguos con la razón social y los
+  nuevos con el nombre limpio cuentan como la misma tienda. `stores[].store` sale limpio.
+
+### Secciones del súper
+
+- `section_rules.SECTIONS` es contrato con el frontend (orden de la lista de la compra): Fruta y
+  verdura, Panadería, Carne y pescado, Charcutería y quesos, Lácteos y huevos, Despensa, Bebidas,
+  Congelados, Limpieza, Higiene, Bebé, Mascotas, Otros.
+- `Product.save` rellena `aisle` con `section_for(name)` solo al crear y solo si viene vacío. El
+  pasillo que alguien pone, cambia o vacía a mano se respeta siempre. «Otros» no se persiste: lo que
+  la regla no reconoce queda con `aisle` vacío, para poder clasificarlo cuando mejore el diccionario.
+- Migración `household.0009_fill_sections` (depende de `0008_rhythm_notices`): rellena `aisle` solo
+  donde estaba vacío y la regla reconoce el producto; reverso inocuo.
+
+### Órdenes de lista
+
+- `commands.interpret` usa `shopping_list.list_command`. La frase de la orden nunca se guarda como
+  producto, tampoco cuando la web («Añadir a la lista») o Telegram («Añadir producto») anteponen
+  «Apunta» a lo escrito. Una orden sin producto responde «Dime qué quieres apuntar…».
+- Son conservadoras; ante la duda no se apunta. Un texto que acaba en importe («Anota taxi 12,30»)
+  nunca es orden de lista. «Necesito/Falta/Compra…» solo apuntan si lo que sigue parece un producto
+  (`need_items`). Solo la cantidad inicial es cantidad: un número al final es parte del nombre
+  («pañales talla 4»). `parse_item` y `split_items` no han cambiado.
+- `household/telegram_checkout.py` no se toca para esto: el gasto directo («Comercio 12,50») sigue
+  teniendo prioridad en Telegram.
+
+## Nombre de persona y aviso de ritmo
+
+- `core.serializers.family_member_serializer.display_name(user)`: nombre y apellidos → nombre →
+  usuario. Es el nombre que se enseña en miembros, pagadores, `auth/me` y `owner_name` de Cuentas
+  (el presupuesto y el asistente aplican la misma regla). No muestres `username` si hay nombre.
+- `GET/PATCH /api/auth/me/` devuelve `user.first_name` (1–40 caracteres; no admite vacío),
+  `user.last_name` (0–60), `user.display_name` (solo lectura), además de `id`, `username` y `email`.
+  Los espacios se compactan y los mensajes de validación están en español.
+- **Aviso de ritmo por Telegram** (`household/pace_rules.py`, puro; `household/digests.py`): compara
+  el gasto «libre» acumulado del periodo con la media al mismo día de los 3 periodos anteriores.
+  Gasto libre = sin pago fijo, sin planificado (antiguo o plan) y sin pago de financiación. Solo
+  cuentan los periodos anteriores con gasto libre > 0 a ese día, mínimo 2. Avisa si va ≥ 20 % y
+  ≥ 50 € por encima, nunca antes del día 5 del periodo. Una vez por periodo y cuenta
+  (`Notice` kind `"pace"`), y no sale si ya salió el del 80 % o el 100 %. El cálculo se hace una vez
+  por familia y pasada, y un fallo no impide los demás avisos.
+
+## Contratos con el frontend añadidos en esta tanda
+
+- `auth/me`: `user.display_name`, límites de `first_name`/`last_name`.
+- Propuesta de ticket: `store` limpio, `lines[].name` limpio, `lines[].candidates`.
+- `Product.aisle`: una de `SECTIONS`, texto propio de la familia o vacío (= «Otros»).
+- `products[].prices.stores[].store`: nombre de tienda limpio.
+- `accounts[].owner_name`: nombre de persona.
+
+Solo se añaden campos; ninguno existente cambia de nombre ni desaparece.
+
+## Evaluación de cambios
+
+Las reglas con las que se acepta o rechaza un cambio del backend están en
+`skills/controlants-evaluacion/SKILL.md`. Léela antes de programar y antes de evaluar. Las pruebas
+de Django no se ejecutan en el entorno de trabajo de los agentes: se dice siempre en el informe.

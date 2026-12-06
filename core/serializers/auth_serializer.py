@@ -3,6 +3,8 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
+from core.serializers.family_member_serializer import display_name
+
 
 class RegisterSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
@@ -36,9 +38,19 @@ class LoginSerializer(serializers.Serializer):
 
 class MeSerializer(serializers.ModelSerializer):
     username = serializers.CharField(read_only=True)
-    first_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
-    last_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
+    first_name = serializers.CharField(required=False, max_length=40, error_messages={
+        "blank": "Escribe tu nombre.",
+        "null": "Escribe tu nombre.",
+        "invalid": "El nombre no es válido.",
+        "max_length": "El nombre no puede tener más de {max_length} caracteres.",
+    })
+    last_name = serializers.CharField(required=False, allow_blank=True, max_length=60, error_messages={
+        "null": "Los apellidos no son válidos.",
+        "invalid": "Los apellidos no son válidos.",
+        "max_length": "Los apellidos no pueden tener más de {max_length} caracteres.",
+    })
     email = serializers.EmailField(required=False, allow_blank=True)
+    display_name = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -48,14 +60,18 @@ class MeSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "email",
+            "display_name",
         ]
         read_only_fields = ["id", "username"]
 
+    def get_display_name(self, obj):
+        return display_name(obj)
+
     def validate_first_name(self, value):
-        return value.strip()
+        return " ".join(value.split())
 
     def validate_last_name(self, value):
-        return value.strip()
+        return " ".join(value.split())
 
     def validate_email(self, value):
         email = value.strip().lower()

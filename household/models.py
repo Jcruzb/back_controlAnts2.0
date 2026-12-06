@@ -2,6 +2,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower
 
+from .section_rules import section_for
+
 
 class FamilyRecord(models.Model):
     family = models.ForeignKey("core.Family", on_delete=models.CASCADE)
@@ -37,6 +39,15 @@ class Product(FamilyRecord):
         ordering = ["name", "pk"]
         constraints = [models.UniqueConstraint(Lower("name"), "family", "location",
                                                name="household_product_location")]
+
+    def save(self, *args, **kwargs):
+        # Sección del súper automática al crear (ticket, chat, API…). Solo si viene vacía:
+        # el pasillo que alguien pone o cambia a mano se respeta siempre.
+        # Lo que la regla no reconoce se deja vacío (el frontend lo muestra como «Otros»).
+        if self._state.adding and not self.aisle:
+            section = section_for(self.name)
+            self.aisle = "" if section == "Otros" else section
+        super().save(*args, **kwargs)
 
 
 class Purchase(FamilyRecord):

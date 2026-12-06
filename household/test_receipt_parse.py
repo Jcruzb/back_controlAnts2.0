@@ -69,7 +69,8 @@ class MatchTests(unittest.TestCase):
 
     def test_names(self):
         self.assertEqual(normalize("  CALABACÍN  Ecológico. "), "calabacin ecologico")
-        self.assertEqual(suggested_name("PAN DE LECHE 320G"), "Pan de leche 320g")
+        self.assertEqual(suggested_name("PAN DE LECHE 320G"), "Pan de leche")
+        self.assertEqual(suggested_name("SIN LACTOSA SEMIDESN"), "Leche semidesnatada sin lactosa")
 
 
 class AiAnswerTests(unittest.TestCase):

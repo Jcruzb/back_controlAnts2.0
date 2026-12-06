@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.models import Expense, Income, MoneyAccount, Profile
+from core.serializers.family_member_serializer import display_name
 
 
 class AccountInput(serializers.Serializer):
@@ -33,7 +34,7 @@ def payload(family):
         "enabled": family.accounts_enabled,
         "accounts": [{
             "id": account.pk, "name": account.name, "owner": account.owner_id,
-            "owner_name": (account.owner.first_name or account.owner.username) if account.owner else None,
+            "owner_name": display_name(account.owner) if account.owner else None,
             "balance": str(balance(account)), "checked_at": account.start_at.isoformat(),
         } for account in accounts] if family.accounts_enabled else [],
     }

@@ -16,7 +16,7 @@ Lleva el saldo de las cuentas de la familia sin conectar el banco. Está apagado
 
 ## API
 
-- `GET /api/accounts/` → `{enabled, accounts: [{id, name, owner, owner_name, balance, checked_at}]}`.
+- `GET /api/accounts/` → `{enabled, accounts: [{id, name, owner, owner_name, balance, checked_at}]}`. `owner_name` es el nombre de persona (`display_name`: nombre y apellidos → nombre → usuario).
 - `PATCH /api/accounts/` (admin) `{enabled}`.
 - `POST /api/accounts/` (admin) `{name, owner?, balance?}`.
 - `PATCH /api/accounts/<id>/` (admin) `{name?, owner?, balance?, active?}`.

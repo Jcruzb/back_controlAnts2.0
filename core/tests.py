@@ -195,6 +195,9 @@ class MultiTenantSecurityTests(TestCase):
         usernames = {item["username"] for item in response.data}
         self.assertEqual(usernames, {"alice", "ana"})
         self.assertNotIn("bob", usernames)
+        names = {item["username"]: item["display_name"] for item in response.data}
+        self.assertEqual(names["ana"], "Ana Familia")
+        self.assertEqual(names["alice"], "alice")
 
     def test_recurring_payment_rejects_foreign_category(self):
         self.client.force_authenticate(user=self.user_a)
@@ -606,6 +609,85 @@ class AuthSelfManagementTests(TestCase):
         self.assertEqual(self.user.email, "alicia@example.com")
         self.assertEqual(response.data["user"]["username"], "alice")
         self.assertEqual(response.data["user"]["first_name"], "Alicia")
+
+    def test_me_exposes_display_name_with_fallbacks(self):
+        self.client.force_authenticate(user=self.user)
+        self.assertEqual(self.client.get("/api/auth/me/").data["user"]["display_name"], "Alice Liddell")
+
+        User.objects.filter(pk=self.user.pk).update(last_name="")
+        self.user.refresh_from_db()
+        self.assertEqual(self.client.get("/api/auth/me/").data["user"]["display_name"], "Alice")
+
+        User.objects.filter(pk=self.user.pk).update(first_name="")
+        self.user.refresh_from_db()
+        self.assertEqual(self.client.get("/api/auth/me/").data["user"]["display_name"], "alice")
+
+    def test_me_patch_trims_names_and_returns_the_same_body_as_get(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.patch(
+            "/api/auth/me/", {"first_name": "  Juan  Carlos ", "last_name": " Cruz "}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user"]["first_name"], "Juan Carlos")
+        self.assertEqual(response.data["user"]["last_name"], "Cruz")
+        self.assertEqual(response.data["user"]["display_name"], "Juan Carlos Cruz")
+        self.assertEqual(response.data["user"]["email"], "alice@example.com")
+        self.assertEqual(response.data, self.client.get("/api/auth/me/").data)
+
+    def test_me_patch_accepts_first_name_alone_and_empty_last_name(self):
+        self.client.force_authenticate(user=self.user)
+
+        self.assertEqual(self.client.patch("/api/auth/me/", {"first_name": "Blanca"}, format="json").status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual((self.user.first_name, self.user.last_name), ("Blanca", "Liddell"))
+
+        response = self.client.patch("/api/auth/me/", {"first_name": "Blanca", "last_name": ""}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user"]["display_name"], "Blanca")
+
+    def test_me_patch_validates_name_lengths_in_spanish(self):
+        self.client.force_authenticate(user=self.user)
+
+        for body, field, message in (
+            ({"first_name": ""}, "first_name", "Escribe tu nombre."),
+            ({"first_name": "   "}, "first_name", "Escribe tu nombre."),
+            ({"first_name": None}, "first_name", "Escribe tu nombre."),
+            ({"first_name": "a" * 41}, "first_name", "El nombre no puede tener más de 40 caracteres."),
+            ({"first_name": "Ana", "last_name": "b" * 61}, "last_name",
+             "Los apellidos no pueden tener más de 60 caracteres."),
+        ):
+            response = self.client.patch("/api/auth/me/", body, format="json")
+            self.assertEqual(response.status_code, 400, body)
+            self.assertEqual([str(error) for error in response.data[field]], [message])
+
+        self.assertEqual(
+            self.client.patch(
+                "/api/auth/me/", {"first_name": " " + "a" * 40 + " ", "last_name": "b" * 60}, format="json"
+            ).status_code,
+            200,
+        )
+        self.user.refresh_from_db()
+        self.assertEqual((len(self.user.first_name), len(self.user.last_name)), (40, 60))
+
+    def test_me_patch_only_changes_the_authenticated_user(self):
+        other = User.objects.create_user(username="bob-me", password="secret123", first_name="Bob")
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.patch(
+            "/api/auth/me/", {"id": other.id, "username": "bob-me", "first_name": "Intruso"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        other.refresh_from_db()
+        self.user.refresh_from_db()
+        self.assertEqual((other.first_name, other.username), ("Bob", "bob-me"))
+        self.assertEqual((self.user.first_name, self.user.username), ("Intruso", "alice"))
+
+    def test_me_requires_authentication(self):
+        self.assertIn(self.client.get("/api/auth/me/").status_code, (401, 403))
+        self.assertIn(self.client.patch("/api/auth/me/", {"first_name": "Ana"}, format="json").status_code, (401, 403))
 
     def test_change_password_succeeds_with_valid_current_password(self):
         self.client.force_authenticate(user=self.user)

@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -22,6 +23,7 @@ from rest_framework.response import Response
 
 from core.models import Category, Expense
 from .models import PriceRecord, Product, Purchase, ReceiptAlias, ReceiptScan
+from .naming_rules import similar_products, store_name
 from .prices import line_price
 from .receipt_parse import close_alias, euros, guess_product, normalize, suggested_name
 from .receipt_read import LIMIT, read
@@ -54,18 +56,51 @@ def fingerprint(store, day, total):
     return f"{normalize(store)[:40]}|{day}|{total}"
 
 
-def guess_category(family, store):
-    """Solo por historial: la categoría del último gasto con esa misma descripción."""
-    prior = Expense.objects.filter(month__family=family, description__iexact=store).order_by("-date", "-pk").first()
-    return prior.category_id if prior else None
+def store_keys(family, raw):
+    """Claves de tienda con las que buscar lo ya aprendido, por orden de preferencia.
+
+    La nueva es la del nombre limpio («lidl»). Lo aprendido antes de limpiar nombres
+    sigue guardado con la clave antigua («lidl supermercados s a u») y no se
+    reescribe: se busca también por ella y por cualquier otra forma ya vista del
+    mismo nombre.
+    """
+    def clean_key(text):
+        try:
+            return normalize(store_name(text)[:40])[:40]
+        except Exception:  # un nombre imposible de limpiar se usa tal cual: nunca tumba la propuesta
+            return normalize(str(text or ""))[:40]
+
+    new, old = clean_key(raw), normalize(raw)[:40]
+    keys = list(dict.fromkeys((new, old)))
+    seen = set(ReceiptAlias.objects.filter(family=family).order_by().values_list("store", flat=True).distinct())
+    return keys + sorted(key for key in seen - set(keys) if clean_key(key) == new)
+
+
+def guess_category(family, store, raw=""):
+    """Solo por historial: la categoría del último gasto con esa misma descripción.
+
+    El más reciente entre el nombre limpio y el nombre tal cual venía en el ticket; si no hay
+    ninguno, otra forma del mismo nombre («LIDL SUPERMERCADOS S.A.U» para «Lidl»).
+    """
+    expenses = Expense.objects.filter(month__family=family).order_by("-date", "-pk")
+    prior = expenses.filter(Q(description__iexact=store) | Q(description__iexact=raw or store)).first()
+    if prior:
+        return prior.category_id
+    for prior in expenses.filter(description__icontains=store)[:20] if store else []:
+        if store_name(prior.description) == store:
+            return prior.category_id
+    return None
 
 
 def proposal(record):
     """Lo que se propone hacer con el ticket, calculado con lo que se sabe ahora."""
     data, family = record.data, record.family
-    store = normalize(data["store"])[:40]
-    aliases = {alias.text: alias.product_id
-               for alias in ReceiptAlias.objects.filter(family=family, store=store)}
+    store = store_name(data["store"])[:40]
+    keys = store_keys(family, data["store"])
+    # De la clave menos preferida a la más: si un texto está en varias, gana la nueva.
+    learned = sorted(ReceiptAlias.objects.filter(family=family, store__in=keys),
+                     key=lambda alias: -keys.index(alias.store))
+    aliases = {alias.text: alias.product_id for alias in learned}
     products = list(Product.objects.filter(family=family).values_list("pk", "name", "wanted"))
     names = {pk: name for pk, name, _ in products}
     lines = []
@@ -74,22 +109,29 @@ def proposal(record):
         known = key if key in aliases else close_alias(key, aliases)
         row = {"index": index, "text": line["text"], "quantity": line["quantity"],
                "amount": euros(line["amount"]), "product": None, "keep": True, "match": "new",
-               "name": suggested_name(line["text"])}
+               "name": suggested_name(line["text"]), "candidates": []}
         if known is not None:
             row.update(product=aliases[known], keep=aliases[known] is not None, match="learned")
         else:
             guess = guess_product(line["text"], products)
+            # Un nombre limpio idéntico al de un producto que ya existe se fundiría al confirmar:
+            # se propone a la vista, como «creo que es», en vez de pasar por nuevo.
+            guess = guess or next((pk for pk, name, _ in products if name.casefold() == row["name"].casefold()), None)
             if guess:
                 row.update(product=guess, match="guess")
         if row["product"]:
             row["name"] = names.get(row["product"], row["name"])
+        elif row["match"] == "new":
+            # Solo informa de posibles duplicados; no preselecciona nada.
+            row["candidates"] = similar_products(row["name"], products)
         lines.append(row)
     total = data["total"] if data["total"] is not None else sum(line["amount"] for line in data["lines"]) + data["adjust"]
     day = data["date"] or timezone.localdate().isoformat()
-    repeated = Purchase.objects.filter(family=family, fingerprint=fingerprint(data["store"], day, total)).first()
-    return {"id": record.pk, "key": str(record.key), "store": data["store"], "date": day,
+    repeated = Purchase.objects.filter(
+        family=family, fingerprint__in=[fingerprint(key, day, total) for key in keys]).order_by("pk").first()
+    return {"id": record.pk, "key": str(record.key), "store": store, "date": day,
             "total": euros(total), "ok": data["ok"], "source": record.source, "lines": lines,
-            "category": guess_category(family, data["store"]),
+            "category": guess_category(family, store, data["store"]),
             "duplicate": repeated.pk if repeated else None, "done": record.purchase_id is not None}
 
 
@@ -120,7 +162,9 @@ def confirm(user, family, record_id, choices):
     if record.purchase_id:
         return record.purchase, False
     source = record.data["lines"]
-    store, day = " ".join(choices["store"].split()), choices["date"]
+    # Tienda limpia en gasto, último precio e historial. Lo aprendido con el nombre antiguo
+    # no se toca: `proposal` lo sigue encontrando con `store_keys`.
+    store, day = store_name(choices["store"])[:40], choices["date"]
     store_key = normalize(store)[:40]
     quantities, prices = {}, {}
     for choice in choices["lines"] if choices["inventory"] else []:
@@ -182,7 +226,7 @@ def summary(purchase, choices):
     if count:
         parts.append(f"{count} {'producto' if count == 1 else 'productos'} al inventario y fuera de la lista")
     if purchase.expense_id:
-        parts.append(f"gasto de {str(choices['total']).replace('.', ',')} € en {choices['store']}")
+        parts.append(f"gasto de {str(choices['total']).replace('.', ',')} € en {store_name(choices['store'])}")
     return "Ticket guardado: " + " y ".join(parts) + "."
 
 
@@ -200,7 +244,7 @@ def receipts(request):
     if request.method == "GET":
         pending = ReceiptScan.objects.filter(family=family, purchase=None,
                                              created__gte=timezone.now() - timedelta(days=PENDING_DAYS)).order_by("-pk")[:5]
-        return Response([{"id": row.pk, "store": row.data["store"], "date": row.data["date"],
+        return Response([{"id": row.pk, "store": store_name(row.data["store"]), "date": row.data["date"],
                           "total": euros(row.data["total"]) if row.data["total"] is not None else None,
                           "lines": len(row.data["lines"])} for row in pending])
     upload = request.FILES.get("file")

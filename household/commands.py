@@ -17,12 +17,13 @@ from .models import Product, Task, WatchItem
 from .serializers import TaskSerializer, WatchSerializer
 from .shopping import lock_family
 from .natural import WEEKDAYS, parse_when
-from .shopping_list import MAX_ITEMS, split_items
+from .shopping_list import MAX_ITEMS, list_command, split_items
 from .tasks import schedule_next, transfer_if_completed
 
 
 HELP = ("Lista · Inventario · Mis tareas · Ocio\n"
-        "Apunta leche, 2 pan y huevos · Quita leche · Compré leche y pan\n"
+        "Apunta leche, 2 pan y huevos · Añade a la lista papel de cocina · Falta leche\n"
+        "Quita leche · Compré leche y pan\n"
         "Recuérdame mañana a las 9 sacar la basura · Recuérdame cada martes tirar el vidrio\n"
         "Tarea montar la cama · Ver serie Severance\n"
         "Asignar 12 a usuario · Hecha 12 · Posponer 12 (una hora) · Posponer 12 mañana\n"
@@ -219,9 +220,11 @@ def interpret(user, family, message):
         if len(items) > MAX_ITEMS:
             raise ValidationError(f"Registra como máximo {MAX_ITEMS} productos a la vez.")
         return chat_shopping.propose_many(user, family, items)
-    match = re.fullmatch(r"(?:quita|borra|elimina|tacha)[:,]?\s+(.{1,300}?)(?:\s+de\s+la\s+lista)?", text, re.I | re.S)
-    if match:
-        return remove_from_list(family, products, match[1])
+    # Órdenes de lista en lenguaje corriente (regla pura en shopping_list.list_command): la frase
+    # de la orden nunca es el producto. Los nombres solo se consultan si la orden viene repetida.
+    order = list_command(text, products.values_list("name", flat=True))
+    if order and order[0] == "remove":
+        return remove_from_list(family, products, order[1][:300])
     match = re.fullmatch(r"confirmar compra (\d{1,18})", command)
     if match:
         return chat_shopping.confirm(user, family, match[1])
@@ -254,9 +257,8 @@ def interpret(user, family, message):
         serializer = WatchSerializer(data={"kind": kind, "title": match[2]})
         serializer.is_valid(raise_exception=True)
         return f"Guardado: {serializer.save(family=family).title}"
-    match = re.fullmatch(r"apunta[:,]?\s+(.{1,500})", text, re.I | re.S)
-    if match:
-        return add_to_list(family, products, match[1])
+    if order:
+        return add_to_list(family, products, order[1])
     match = re.fullmatch(r"(hecha|posponer) #?(\d{1,18})(?:\s+(.{1,80}))?", command)
     if match and not (match[1] == "hecha" and match[3]):
         lock_family(family)

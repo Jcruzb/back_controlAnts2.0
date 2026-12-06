@@ -1,22 +1,28 @@
-"""Avisos por Telegram que salen solos: umbral de presupuesto y resumen semanal.
+"""Avisos por Telegram que salen solos: ritmo de gasto, umbral de presupuesto y resumen semanal.
 
 Pocos y con tope: cada aviso se envía una vez por cuenta (modelo Notice).
 """
 import time
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
 from django.utils import timezone
 
-from core.periods import current_label
+from core import period_rules
+from core.models import Expense
+from core.periods import current_label, period_range
 from core.services.budget_service import BudgetService
+from . import pace_rules
 from .models import Notice, Product, TelegramAccount
 from .rhythm import due_products
 
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
           "septiembre", "octubre", "noviembre", "diciembre"]
 EVERY_SECONDS = 15 * 60
+PACE_PERIODS = 3  # periodos anteriores con los que se compara el ritmo
 _last_run = 0.0
 
 
@@ -42,6 +48,47 @@ def budget_line(family):
     return (year, month), percent, f"Lleváis gastado {euros(spent)} de {euros(planned)} en {MONTHS[month - 1]} ({percent} %)."
 
 
+def free_spent(family, label, until):
+    """Gasto libre del periodo hasta ese día: sin pagos fijos, planificados ni financiaciones."""
+    return Expense.objects.filter(
+        month__family=family, month__year=label[0], month__month=label[1], date__lte=until,
+        recurring_payment__isnull=True, planned_expense__isnull=True,
+        planned_expense_plan__isnull=True, financing_payment__isnull=True,
+    ).aggregate(total=Sum("amount"))["total"] or 0
+
+
+def pace_line(family, label, today):
+    """Texto del aviso de ritmo si el gasto libre va claramente por encima de lo habitual."""
+    first, last = period_range(family, *label)
+    day = (today - first).days + 1
+    if not pace_rules.MIN_DAY <= day <= (last - first).days + 1:
+        return None
+    previous = []
+    for back in range(1, PACE_PERIODS + 1):
+        earlier = period_rules.shift(*label, -back)
+        start = period_range(family, *earlier)[0]
+        previous.append(free_spent(family, earlier, start + timedelta(days=day - 1)))
+    found = pace_rules.pace(day, free_spent(family, label, today), previous)
+    return pace_rules.text(day, found) if found else None
+
+
+def pace_message(account, label, period, today, seen):
+    """Aviso de ritmo: uno por periodo y cuenta, y nunca después del aviso del 80 % o el 100 %.
+
+    seen guarda el cálculo de cada familia para no repetirlo con cada una de sus cuentas.
+    """
+    try:
+        if Notice.objects.filter(account=account, kind__in=("budget", "pace"), key__startswith=period).exists():
+            return None
+        if account.family_id not in seen:
+            seen[account.family_id] = pace_line(account.family, label, today)
+        line = seen[account.family_id]
+        return line if line and once(account, "pace", period) else None
+    except Exception as exc:  # no puede llevarse por delante los demás avisos
+        print(f"pace skipped: {type(exc).__name__}", flush=True)
+        return None
+
+
 def due_names(family, limit=6):
     """Productos que toca reponer y no están ya en la lista."""
     due = due_products(family)
@@ -49,7 +96,7 @@ def due_names(family, limit=6):
                 .order_by("name").values_list("name", flat=True)[:limit])
 
 
-def messages(account, now):
+def messages(account, now, seen=None):
     """Avisos pendientes para una cuenta: [(texto, reply_markup o None)]."""
     family = account.family
     label, percent, line = budget_line(family)
@@ -60,6 +107,9 @@ def messages(account, now):
             if once(account, "budget", f"{period}:{threshold}"):
                 found.append((f"{lead} {line}", None))
             break
+    pace = pace_message(account, label, period, now.date(), {} if seen is None else seen)
+    if pace:
+        found.append((pace, None))
     if now.weekday() == 6 and now.hour >= 10:
         week = now.strftime("%G-W%V")
         if once(account, "weekly", week):
@@ -80,12 +130,12 @@ def deliver_digests(bot, force=False):
         return 0
     _last_run = time.monotonic()
     now = timezone.now().astimezone(ZoneInfo(settings.HOUSEHOLD_TIME_ZONE))
-    sent = 0
+    sent, seen = 0, {}
     accounts = TelegramAccount.objects.filter(
         user__is_active=True, chat_id__isnull=False).select_related("family", "user")
     for account in accounts:
         try:
-            for text, markup in messages(account, now):
+            for text, markup in messages(account, now, seen):
                 bot.call("sendMessage", chat_id=account.chat_id, text=text,
                          **({"reply_markup": markup} if markup else {}))
                 sent += 1

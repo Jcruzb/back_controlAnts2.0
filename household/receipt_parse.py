@@ -10,10 +10,10 @@ import re
 import unicodedata
 from datetime import date
 
+from .naming_rules import STORES, product_name
+
 MAX_LINES = 150
 AMOUNT = r"-?\d{1,5}[.,]\d{2}"
-STORES = ("Carrefour", "Lidl", "Mercadona", "Alcampo", "Aldi", "Ahorramas", "Eroski", "Hipercor",
-          "Consum", "Supercor", "BM", "Dia", "Primaprix", "Costco", "Makro")
 # «6 x ( 0,94 ) 5,64» (Carrefour): unidades, precio unitario e importe en la línea siguiente al nombre.
 MULTI = re.compile(r"(\d{1,3})\s*[xX]\s*\(\s*(" + AMOUNT + r")\s*\)\s+(" + AMOUNT + r")")
 # «NOMBRE [0,75x 2] 1,50 [A]» (Lidl y la mayoría): la letra final es el tipo de IVA.
@@ -194,5 +194,5 @@ def close_alias(key, known):
 
 
 def suggested_name(text):
-    text = " ".join(text.split())
-    return (text[:1].upper() + text[1:].lower())[:100]
+    """Nombre propuesto para un producto nuevo: abreviaturas expandidas y sin gramajes ni códigos."""
+    return product_name(text)
