@@ -28,7 +28,10 @@ from core.views.plannedIncome_viewset import IncomePlanVersionViewSet
 
 from core.views.financing_viewset import CreditAccountViewSet, FinancedPurchaseViewSet, FinancingInstallmentViewSet
 
+from core.views.debt_viewset import DebtViewSet
+
 router = DefaultRouter()
+router.register(r"debts", DebtViewSet, basename="debt")
 router.register(r"credit-accounts", CreditAccountViewSet, basename="credit-account")
 router.register(r"financed-purchases", FinancedPurchaseViewSet, basename="financed-purchase")
 router.register(r"financing-installments", FinancingInstallmentViewSet, basename="financing-installment")

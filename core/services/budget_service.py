@@ -101,7 +101,7 @@ class BudgetService:
             start_date__lte=month_end,
         ).filter(
             Q(end_date__isnull=True) | Q(end_date__gte=month_start)
-        ).select_related("category", "payer", "payer__profile")
+        ).select_related("category", "payer", "payer__profile", "debt_link__debt")
 
     def get_recurring_summary(self):
         recurrences = list(self.get_active_recurring_payments())
@@ -166,6 +166,7 @@ class BudgetService:
 
             result.append({
                 "id": rec.id,
+                "debt_id": rec.debt_link.debt_id if hasattr(rec, "debt_link") and rec.debt_link.debt.family_id == self.family.pk else None,
                 "occurrence_id": occurrence.id if occurrence is not None else None,
                 "name": rec.name,
                 **self._serialize_category(rec.category),

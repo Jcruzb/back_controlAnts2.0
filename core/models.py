@@ -562,3 +562,6 @@ def assign_default_account(sender, instance, **kwargs):
         return
     who = getattr(instance, "payer", None) or instance.user
     instance.account = _default_account(family, who)
+
+
+from core.debt_models import Debt, DebtBudgetLink, DebtMovement  # noqa: E402,F401
