@@ -4,6 +4,7 @@ Pocos y con tope: cada aviso se envía una vez por cuenta (modelo Notice).
 """
 import time
 from datetime import timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -12,10 +13,10 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from core import period_rules
-from core.models import Expense
+from core.models import DebtBudgetLink, Expense
 from core.periods import current_label, period_range
 from core.services.budget_service import BudgetService
-from . import pace_rules
+from . import debt_repayment_rules, pace_rules
 from .models import Notice, Product, TelegramAccount
 from .rhythm import due_products
 
@@ -48,13 +49,34 @@ def budget_line(family):
     return (year, month), percent, f"Lleváis gastado {euros(spent)} de {euros(planned)} en {MONTHS[month - 1]} ({percent} %)."
 
 
-def free_spent(family, label, until):
-    """Gasto libre del periodo hasta ese día: sin pagos fijos, planificados ni financiaciones."""
-    return Expense.objects.filter(
+def repayment_names_by_category(family):
+    """Solo las categorías de cuotas vinculadas a deudas de esta familia."""
+    names = {}
+    links = DebtBudgetLink.objects.filter(
+        debt__family=family, recurring__family=family, recurring__category__family=family,
+    ).values_list("recurring__category_id", "debt__name", "debt__lender")
+    for category_id, debt_name, lender in links:
+        names.setdefault(category_id, set()).update((debt_name, lender))
+    return names
+
+
+def free_spent(family, label, until, debt_names=None):
+    """Gasto libre: sin pagos fijos, planificados, financiaciones ni amortizaciones claras."""
+    free = Expense.objects.filter(
         month__family=family, month__year=label[0], month__month=label[1], date__lte=until,
         recurring_payment__isnull=True, planned_expense__isnull=True,
         planned_expense_plan__isnull=True, financing_payment__isnull=True,
-    ).aggregate(total=Sum("amount"))["total"] or 0
+    )
+    if debt_names is None:
+        debt_names = repayment_names_by_category(family)
+    if not debt_names:
+        return free.aggregate(total=Sum("amount"))["total"] or 0
+    # Una sola lectura de gastos por periodo evita restar dos instantáneas
+    # distintas si se registra un gasto al mismo tiempo que el aviso.
+    rows = free.values_list("category_id", "description", "amount").iterator()
+    return sum((amount for category, description, amount in rows
+                if not debt_repayment_rules.is_debt_repayment(description, debt_names.get(category, ()))),
+               Decimal(0))
 
 
 def pace_line(family, label, today):
@@ -63,12 +85,13 @@ def pace_line(family, label, today):
     day = (today - first).days + 1
     if not pace_rules.MIN_DAY <= day <= (last - first).days + 1:
         return None
+    debt_names = repayment_names_by_category(family)
     previous = []
     for back in range(1, PACE_PERIODS + 1):
         earlier = period_rules.shift(*label, -back)
         start = period_range(family, *earlier)[0]
-        previous.append(free_spent(family, earlier, start + timedelta(days=day - 1)))
-    found = pace_rules.pace(day, free_spent(family, label, today), previous)
+        previous.append(free_spent(family, earlier, start + timedelta(days=day - 1), debt_names))
+    found = pace_rules.pace(day, free_spent(family, label, today, debt_names), previous)
     return pace_rules.text(day, found) if found else None
 
 

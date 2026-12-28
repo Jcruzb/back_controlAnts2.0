@@ -11,7 +11,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase as DatabaseTestCase
 
 from core.models import (
-    Category, Expense, FinancedPurchase, FinancingInstallment, FinancingPayment, Month, PlannedExpense,
+    Category, Debt, DebtBudgetLink, Expense, FinancedPurchase, FinancingInstallment, FinancingPayment, Month, PlannedExpense,
     PlannedExpensePlan, RecurringPayment,
 )
 from . import digests
@@ -67,10 +67,11 @@ class PaceNoticeTests(DatabaseTestCase):
         self.spend(date(2026, 10, 20), "900")  # después del día 12: no cuenta
         self.spend(date(2026, 11, 12), "520")
 
-    def spend(self, day, amount, family=None, user=None, **links):
+    def spend(self, day, amount, family=None, user=None, category=None, **links):
         family = family or self.family
         month = Month.objects.get_or_create(family=family, year=day.year, month=day.month)[0]
-        category = self.category if family == self.family else Category.objects.create(family=family, name="Compra")
+        if category is None:
+            category = self.category if family == self.family else Category.objects.create(family=family, name="Compra")
         return Expense.objects.create(month=month, user=user or self.user, amount=Decimal(amount),
                                       category=category, date=day, **links)
 
@@ -224,3 +225,77 @@ class PaceNoticeTests(DatabaseTestCase):
         self.spend(date(2026, 12, 3), "640")
         self.assertEqual(self.texts(self.now.replace(day=5)), [])
         self.assertFalse(Notice.objects.exists())
+
+    def linked_debt(self, family, category, name="Crédito Demo", lender="Banco Demo"):
+        debt = Debt.objects.create(family=family, name=name, lender=lender, kind=Debt.Kind.REVOLVING,
+                                   monthly_payment=Decimal("100"), due_day=1,
+                                   idempotency_key=uuid4(), creation_request={})
+        recurring = RecurringPayment.objects.create(family=family, category=category, name=name,
+                                                    amount=Decimal("5000"), due_day=1,
+                                                    start_date=date(2026, 1, 1))
+        DebtBudgetLink.objects.create(debt=debt, recurring=recurring)
+        return debt
+
+    def test_explicit_amortizations_do_not_distort_current_or_historical_pace(self):
+        category = Category.objects.create(family=self.family, name="Tarjeta de crédito")
+        self.linked_debt(self.family, category)
+        self.spend(date(2026, 10, 4), "900", category=category,
+                   description="Amortización anticipada de Banco Demo")
+        self.spend(date(2026, 11, 5), "1000", category=category,
+                   description="Pago de la deuda de Crédito Demo")
+        repayment = self.spend(date(2026, 12, 5), "1200.42", category=category,
+                               description="CRÉDITO DEMO · Amortizacion extraordinaria (recibo pendiente)")
+        # La compra en la misma categoría sí cuenta aunque mencione tarjeta y entidad.
+        self.spend(date(2026, 12, 11), "640", category=category,
+                   description="Compra de supermercado con tarjeta Banco Demo")
+        self.assertEqual(self.texts(), [
+            "Vais un 25 % más rápido de lo habitual: 640 € en gastos del día a día en los primeros 12 días "
+            "del periodo; lo normal a estas alturas son unos 510 €."])
+        self.assertEqual(digests.free_spent(self.family, (2026, 12), self.now.date()), Decimal("640"))
+        self.assertIn("1840,42 €", digests.budget_line(self.family)[2])
+        repayment.refresh_from_db()
+        self.assertEqual(repayment.amount, Decimal("1200.42"))
+        self.assertEqual(repayment.category, category)
+        self.assertEqual(self.texts(), [])  # se conserva el límite de un aviso
+
+    def test_payoff_alone_does_not_trigger_a_pace_notice(self):
+        category = Category.objects.create(family=self.family, name="Mis finanzas")
+        self.linked_debt(self.family, category)
+        self.spend(date(2026, 12, 5), "1200", category=category,
+                   description="Crédito Demo - Amortización extraordinaria")
+        self.spend(date(2026, 12, 6), "500")
+        self.assertEqual(self.texts(), [])
+        self.assertEqual(digests.free_spent(self.family, (2026, 12), self.now.date()), Decimal("500"))
+
+    def test_category_and_family_links_are_required_for_exclusion(self):
+        category = Category.objects.create(family=self.family, name="Tarjeta de crédito")
+        stranger = User.objects.create_user("other-debt")
+        other_family = stranger.profile.family
+        other_category = Category.objects.create(family=other_family, name=category.name)
+        self.linked_debt(other_family, other_category)
+        self.spend(date(2026, 12, 5), "200", category=category,
+                   description="Amortización extraordinaria de Banco Demo")
+        self.linked_debt(self.family, self.category, name="Otra deuda", lender="Otra entidad")
+        self.spend(date(2026, 12, 6), "300", category=self.category,
+                   description="Amortización extraordinaria de Banco Demo")
+        # Ni una deuda de otra familia ni una categoría sin vínculo justifican excluir un gasto.
+        self.assertEqual(digests.free_spent(self.family, (2026, 12), self.now.date()), Decimal("500"))
+
+    def test_amortization_in_payday_period_opened_in_previous_calendar_month(self):
+        category = Category.objects.create(family=self.family, name="Tarjeta de crédito")
+        self.linked_debt(self.family, category)
+        self.family.period_mode, self.family.payday_since_year, self.family.payday_since_month = "payday", 2027, 1
+        self.family.save()
+        january = Month.objects.create(family=self.family, year=2027, month=1, starts_on=date(2026, 12, 24))
+        self.spend(date(2026, 10, 4), "100")
+        self.spend(date(2026, 11, 5), "100")
+        Expense.objects.create(month=january, user=self.user, amount=Decimal("1200.42"), category=category,
+                               date=date(2026, 12, 28), description="Crédito Demo · Amortización extraordinaria")
+        Expense.objects.create(month=january, user=self.user, amount=Decimal("150"), category=category,
+                               date=date(2026, 12, 27), description="Compra corriente")
+        digests.current_label.return_value = (2027, 1)
+        now = datetime(2026, 12, 28, 12, 0, tzinfo=ZoneInfo("Europe/Madrid"))
+        self.assertEqual(self.texts(now), [
+            "Vais un 50 % más rápido de lo habitual: 150 € en gastos del día a día en los primeros 5 días "
+            "del periodo; lo normal a estas alturas son unos 100 €."])
+        self.assertIn("1350,42 €", digests.budget_line(self.family)[2])

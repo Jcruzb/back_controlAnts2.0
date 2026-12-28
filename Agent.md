@@ -448,7 +448,10 @@ solo símbolos y tipos que no sean texto, y nunca lanza. Se aplican a filas que 
   Los espacios se compactan y los mensajes de validación están en español.
 - **Aviso de ritmo por Telegram** (`household/pace_rules.py`, puro; `household/digests.py`): compara
   el gasto «libre» acumulado del periodo con la media al mismo día de los 3 periodos anteriores.
-  Gasto libre = sin pago fijo, sin planificado (antiguo o plan) y sin pago de financiación. Solo
+  Gasto libre = sin pago fijo, sin planificado (antiguo o plan), sin pago de financiación y sin amortización
+  extraordinaria identificable (`household/debt_repayment_rules.py`): categoría vinculada a deuda de
+  la familia más concepto inequívoco y nombre de deuda/entidad. No excluye compras solo por su categoría
+  y no cambia gastos reales, saldos ni presupuesto. Solo
   cuentan los periodos anteriores con gasto libre > 0 a ese día, mínimo 2. Avisa si va ≥ 20 % y
   ≥ 50 € por encima, nunca antes del día 5 del periodo. Una vez por periodo y cuenta
   (`Notice` kind `"pace"`), y no sale si ya salió el del 80 % o el 100 %. El cálculo se hace una vez
